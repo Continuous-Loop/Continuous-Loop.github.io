@@ -68,18 +68,17 @@
     };
   }
   function ablation(b) {
-    // Only the ablation uses a per-replica AR denominator. Halving AR DP2
-    // doubles each unrounded ratio, including their equal-weight mean.
-    const speed = (c,m) => speedups[c][m][b] * (c===1 ? 1 : 2);
+    // Match the measured AR baseline used by the single table and multi bars.
+    const speed = (c,m) => speedups[c][m][b];
     const where = b===average ? 'Across the six benchmarks' : 'On '+benchmarks[b];
     const note = where+', speedup at <b>C = 16</b> rises from '+times(speed(16,lock))+
       ' in lockstep to <b>'+times(speed(16,pruning))+'</b> with all three changes. '+
       'At C = 1, it goes from '+times(speed(1,lock))+' to '+times(speed(1,pruning))+'.';
     return {
-      title:'RelayLoop speedup over AR (DP1) · '+categories[b], note,
+      title:'RelayLoop speedup over AR · '+categories[b], note,
       groups: stages.map((m,i)=>({
         name:stageLabels[i], points:concurrency.map((c,j)=>({
-          name:'C = '+c, color:lineColors[j], y:speed(c,m)
+          name:'C = '+c, color:lineColors[j], y:speed(c,m), rate:rates[c][m][b]
         }))
       }))
     };
@@ -97,9 +96,9 @@
       const g=groups[index];
       const ref = bars ? '<div class="ref-row"><span>AR + DP2</span><span>1.00×</span><span>'+fmt(g.baseline)+'</span></div>' : '';
       const rows = g.points.map(p=>'<div><span><i style="background:'+p.color+'"></i>'+p.name+
-        '</span><span>'+times(p.y)+'</span>'+(bars?'<span>'+fmt(p.rate)+'</span>':'')+'</div>').join('');
+        '</span><span>'+times(p.y)+'</span><span>'+fmt(p.rate)+'</span></div>').join('');
       const content = '<b>'+g.name+'</b><div class="units"><span>'+(bars?'Method':'Concurrency')+
-        '</span><span>Speedup</span>'+(bars?'<span>Tok/s</span>':'')+'</div>'+ref+rows;
+        '</span><span>Speedup</span><span>Tok/s</span></div>'+ref+rows;
       function show() {
         hide();
         hit.classList.add('active');
@@ -139,7 +138,7 @@
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
     // Fixed scales keep bar heights and slopes comparable when switching views.
-    const min=bars?0:2, max=bars?3.5:7, tick=.5;
+    const min=bars?0:1, max=bars?3.5:4.5, tick=.5;
     const y=v=>bottom-(bottom-top)*(v-min)/(max-min);
     const span=W-left-right, band=span/groups.length;
     const compact=W<625;
@@ -191,7 +190,7 @@
     groups.forEach((g,i)=>{
       const x0=i===0?left:(x(i-1)+x(i))/2;
       const x1=i===groups.length-1?W-right:(x(i)+x(i+1))/2;
-      const description=g.points.map(p=>p.name+' '+times(p.y)+(bars?', '+fmt(p.rate)+' Tok/s':'')).join('. ');
+      const description=g.points.map(p=>p.name+' '+times(p.y)+', '+fmt(p.rate)+' Tok/s').join('. ');
       targets+='<rect class="inspect" tabindex="0" role="img" aria-label="'+g.name+'. '+description+
         '" x="'+x0+'" width="'+(x1-x0)+'" y="0" height="'+H+'"/>';
     });

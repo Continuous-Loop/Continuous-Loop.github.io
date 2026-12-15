@@ -7,10 +7,10 @@
   <meta name="description" content="How conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/continuous.css?v=0db32abec5">
+  <link rel="stylesheet" href="assets/continuous.css?v=3b64eec142">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=23e4dfa2b2"></script>
+  <script defer src="assets/results.js?v=3bc4ea3b27"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
   <script defer src="assets/bottlenecks.js?v=e128e170e1"></script>
@@ -215,11 +215,11 @@
 
   <h3 id="ablation">Ablation Study</h3>
   <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
-  <p>Here the reference is a single AR replica (DP1). At C = 1 we use its measured throughput. For C = 2, 4, 8 and 16, we estimate the throughput of one replica by halving the AR + DP2 result at the same total concurrency.</p>
+  <p>Each line uses measured AR throughput at the same concurrency. We use one AR replica (DP1) at C = 1 and two replicas (DP2) at C = 2, 4, 8 and 16.</p>
   <figure class="result-chart" id="ablation-results">
     <div class="instrument">
       <div class="chart-head">
-        <h4>Speedup over AR (DP1)</h4>
+        <h4>Speedup over AR</h4>
         <div class="segmented" id="benchmark-picker" role="group" aria-label="Benchmark"></div>
       </div>
       <div class="chart-key legend"></div>

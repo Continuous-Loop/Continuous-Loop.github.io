@@ -191,7 +191,6 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-tip>div span:first-child{text-align:left}
 .result-tip .units{opacity:.75;border-bottom:1px solid #ffffff40;margin-bottom:3px;font-size:11px}
 .result-tip i{height:8px;width:8px;display:inline-block;border-radius:2px;margin-right:6px}
-#ablation-results .result-tip>div{grid-template-columns:1fr 78px}
 @media(max-width:975px){
   #single-table,#single-table thead th,#single-table thead th[scope="colgroup"]{font-size:15px}
   #single-table :is(th,td){padding-inline:6px}
