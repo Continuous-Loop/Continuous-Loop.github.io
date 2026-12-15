@@ -226,15 +226,13 @@
       '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Waiting</span>';
   }
 
-  // One verifier lane and two request lanes sharing a single producer GPU.
-  // All stage widths are in drawing units, shared with the role-switching figure.
+  // X is the current block on each request. Each view ends when request 1
+  // finishes X, even if the verifier could immediately take another batch.
   const scenarios=['Both hit','One miss','Both miss'];
   function batchSchedule(misses,lockstep){
     const {draft,pre,pass,readout}=dualGpuStageWidths;
     const widths={draft,pre,core1:pass,core2:pass,core3:pass,review:readout,tail:readout,ship:5,write:4};
     const stages=[],cursor=[0,0,0],requests=[1,2];
-    const current=['',misses===2?'Y₁′':'Y₁',misses?'Y₂′':'Y₂'];
-    const next=['','Z₁','Z₂'];
     function run(lane,block,...kinds){
       for(const kind of kinds){
         const from=cursor[lane],to=from+widths[kind];
@@ -248,118 +246,113 @@
     }
     const write=()=>requests.forEach(r=>run(r,'','write'));
     const prepare=(r,block)=>run(r,block,'draft','pre','core1');
-    // Lockstep repairs before handing off. With no hits, async also needs a
-    // recovery step on B before A has any work.
-    const recoverFirst=misses>0&&(lockstep||misses===2);
+    const partial=misses===1&&!lockstep;
+    const batch=partial?[1]:requests;
+    const recoverFirst=misses>0&&!partial;
     if(recoverFirst){
       write();
-      if(misses===2)prepare(1,current[1]);
-      prepare(2,current[2]);
-      wait(1,cursor[2],'Y₁ is ready and waits for Y₂′');
-      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for Y₂′');
+      if(misses===2)prepare(1,'X');
+      prepare(2,'X');
+      wait(1,cursor[2],'X is ready on request 1');
+      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for request 2 to rebuild X');
     }
-    function verify(batch,ids,writeBack){
-      const group=batch.map(r=>ids[r]).join(' + ');
-      run(0,group,'ship','core2','core3','tail');
-      for(const r of batch)run(r,ids[r],'ship');
-      if(batch.length===1)wait(2,cursor[1],'B hands Y₁ to A');
-      if(writeBack)write();
-      for(const r of batch)run(r,ids[r],'review');
-      if(batch.length===1)wait(2,cursor[1],'B needs the starting token for Z₁ to batch both drafts');
-      return {group,at:cursor[0],draftAt:cursor[1]};
-    }
-    const partial=!lockstep&&misses===1;
-    const first=verify(partial?[1]:requests,current,!(lockstep&&recoverFirst));
-    if(partial)next[2]=current[2];
-    for(const r of requests){
-      prepare(r,next[r]);
-      wait(r,first.at,'Waiting for A to finish verification');
-    }
-    // Hold the scale fixed across all three examples. Assume subsequent
-    // predictions hit, so Z₁ can join Y₂′ when only the first request hit.
-    const end=widths.write+draft+pre+pass+widths.ship+2*pass+readout;
-    if(first.at<end){
-      verify(requests,next,true);
-      prepare(1,'U₁');
-      prepare(2,partial?'Z₂':'U₂');
-    }
-    return {stages,first,end};
+    const handoff=cursor[0];
+    run(0,'X','ship','core2','core3','tail');
+    for(const r of batch)run(r,'X','ship');
+    if(partial)wait(2,cursor[1],'B hands off X for request 1');
+    if(!(lockstep&&recoverFirst))write();
+    for(const r of batch)run(r,'X','review');
+    if(partial)wait(2,cursor[1],'B checks X on request 1 before batching both drafts');
+    const draftAt=cursor[1];
+    prepare(1,'Y');
+    prepare(2,partial?'X':'Y');
+    const end=cursor[0];
+    for(const r of requests)wait(r,end,'Waiting for A to finish verification');
+    return {stages,handoff,draftAt,end,partial};
   }
 
   function batchTimeline(el,W,scenario){
     const misses=scenarios.indexOf(scenario);
     const lock=batchSchedule(misses,true),async=batchSchedule(misses,false);
     const end=lock.end,narrow=W<560,tiny=W<355;
-    const L=tiny?57:narrow?70:87,R=W-3,x=t=>L+(R-L)*t/end;
-    const h=narrow?27:31,pitch=3*h+70;
+    const L=tiny?57:narrow?70:87,R=W-4,x=t=>L+(R-L)*t/end;
+    const h=narrow?30:34,pitch=3*h+70;
     const ranges=[],notes=[],stops=[];
     let base='',work='',overlay='';
     dualGpuLegend(el);
     const phases={...names,review:preVerify,tail:finalVerify,ship:'Handoff',write:'Write back context'};
     for(const [i,schedule] of [lock,async].entries()){
-      const {first,stages}=schedule,top=i*pitch,title=i?'Async':'Lockstep';
+      const {stages,partial}=schedule,top=i*pitch,title=i?'Async':'Lockstep';
+      const edge=x(schedule.end),group=partial?'R1':'R1 + R2';
       const y=[top+34,top+34+h+8,top+34+2*h+10],bottom=y[2]+h;
       base+=txt(0,top+16,title,'series-name');
-      base+=txt(0,y[0]+h/2+4,'GPU A','strong')+txt(0,(y[1]+y[2]+h)/2+4,'GPU B','strong');
-      for(const r of [1,2])base+=txt(L-6,y[r]+h/2+4,'R'+r,'axis','end');
-      for(const yy of y)base+=track(L,yy,R-L,h);
+      base+=txt(0,y[0]+h/2-3,'GPU A','strong')+txt(0,y[0]+h/2+11,group,'axis');
+      base+=txt(0,(y[1]+y[2]+h)/2+4,'GPU B','strong');
+      for(const r of [1,2])base+=txt(L-5,y[r]+h/2+4,'R'+r,'axis','end');
+      for(const yy of y)base+=track(L,yy,edge-L,h);
       if(i===0)base+=line(0,bottom+11,W,bottom+11,'hair');
       ranges.push([y[0]-5,bottom+3]);
       for(const {lane,kind,from,to,block,reason} of stages){
-        if(from>=end)continue;
-        const left=x(from),width=x(Math.min(to,end))-left;
+        const left=x(from),width=x(to)-left;
         const k=kind==='ship'||kind==='write'?'other':kind;
-        const device=lane?'GPU B · Request '+lane:'GPU A';
-        const tip=title+' · '+device+' · '+(block?block+' · ':'')+(reason||phases[kind]);
+        const device=lane?'GPU B · Request '+lane:'GPU A · '+group;
+        const activity=kind==='draft'&&block==='X'?'Rebuild X':phases[kind];
+        const tip=title+' · '+device+' · '+(block?block+' · ':'')+(reason||activity);
         const color=k==='review'?'var(--review)':fill(k,'batch-policy');
         work+=rect(left,y[lane],width,h,color,tip,k==='other'||k==='wait'?0:2.8)
           .replace('<rect ','<rect data-stage="'+kind+'" data-lane="'+lane+'" data-block="'+block+'" ');
         const mid=left+width/2,cy=y[lane]+h/2;
         if(k==='wait'){
-          const label=lane===0?(misses===2?'Waiting for both':'Waiting for Y₂′'):lane===1?'Y₁ ready':'';
+          const label=lane===0?(misses===2?'Waiting for both':'Waiting for R2'):lane===1?'X ready':'';
           if(label&&width>label.length*(narrow?5:6.5)+4)work+=txt(mid,cy,label,'wait-id','middle');
         }else if(k!=='other'&&block){
-          const cls='block-id'+(k==='tail'||k==='review'?' on-orange':'');
-          if(block.includes(' + ')&&width<(narrow?44:57)){
-            const [a,b]=block.split(' + ');
-            work+=txt(mid,cy-6,a,cls,'middle')+txt(mid,cy+6,b,cls,'middle');
-          }else{
-            work+=txt(mid,cy,block,cls,'middle');
-          }
+          work+=txt(mid,cy,block,'block-id'+(k==='tail'||k==='review'?' on-orange':''),'middle');
         }
       }
-      const edge=x(first.at);
-      const caption=first.group+' verified';
-      const tag=first.at<end&&edge-L<107?'start':'end';
-      overlay+='<g class="verified" data-at="'+first.at+'">'+
-        txt(edge+(tag==='start'?5:-5),top+16,caption,'bold-number',tag)+
-        line(edge,top+10,edge,y[0]+h,'finish-edge')+'</g>';
+      overlay+='<g class="verified" data-at="'+schedule.end+'">'+
+        txt(edge-6,top+16,'R1 commits X','bold-number','end')+
+        line(edge,top+10,edge,bottom,'finish-edge')+'</g>';
+      if(partial){
+        // Put the difference directly between the two completion edges.
+        // The blue area is an annotation, never a GPU wait or another batch.
+        const w=R-edge,mid=edge+w/2,cy=(bottom+y[0])/2,small=w<176;
+        const a=edge+Math.min(18,w*.11),b=R-(a-edge);
+        overlay+='<g class="lead" data-at="'+schedule.end+'">'+
+          rect(edge+1,y[0],w-1,bottom-y[0],'var(--brand-tint)','',0)+
+          line(R,34+h,R,bottom,'finish-guide')+
+          '<path class="lead-arrow" d="M'+a+' '+cy+'H'+b+' M'+(a+5)+' '+(cy-4)+'l-5 4 5 4 M'+(b-5)+' '+(cy-4)+'l5 4 -5 4"/>'+
+          (small?txt(mid,cy-27,'One rebuild','lead-title','middle')+txt(mid,cy-12,'earlier','lead-title','middle'):
+            txt(mid,cy-13,'One rebuild earlier','lead-title','middle'))+
+          txt(mid,cy+22,small?'R1 is ready':'R1 can move on to Y','axis','middle')+'</g>';
+      }
     }
     const axisY=2*pitch-5;
     base+=line(L,axisY,R-98,axisY,'hair')+txt(R,axisY+4,'Relative time →','axis','end');
-    const repairEnd=lock.stages.find(s=>s.kind==='ship').from;
     if(misses===1){
-      notes.push([0,'Only Y₁ is ready.','In lockstep, A waits for B to rebuild Y₂′. In async, A starts on Y₁ while B runs Pre-verify on it.'],
-        [async.first.draftAt,'One draft batch on B.','Request 1 looks ahead to Z₁. Request 2 restarts from its confirmed token. B runs both through Pre-Loop and Loop 1 together.'],
-        [repairEnd,'Lockstep hands off both blocks.','A can now start on Y₁ and Y₂′ together. In async, A is already finishing Y₁.'],
-        [async.first.at,'Y₁ finishes first in async.','Its prediction for Z₁ holds. A takes Z₁ and Y₂′ together, while lockstep is still verifying Y₁ and Y₂′.'],
-        [end,'The two batches now differ.','Lockstep has verified Y₁ and Y₂′ together. Async finished Y₁ earlier and is still verifying Y₂′ alongside Z₁.']);
-      for(const at of [async.first.draftAt,repairEnd,async.first.at])stops.push({at,ms:1250});
+      notes.push([0,'X is ready for request 1.','Request 2 has to rebuild X. Lockstep makes GPU A wait for that rebuild. Async starts verification on request 1 immediately.'],
+        [async.draftAt,'One batch on GPU B.','B drafts Y for request 1 and rebuilds X for request 2 together. Meanwhile, A is already verifying X for request 1.'],
+        [lock.handoff,'Lockstep finally hands off X.','GPU A takes both requests together. In async, A is already finishing request 1.'],
+        [async.end,'Async commits X for request 1.','At that instant, lockstep is still in Loop 2. Watch how long it takes to reach the same point.'],
+        [end,'Lockstep reaches the same point one rebuild later.','With async, GPU A verified X for request 1 while B rebuilt X for request 2.']);
+      for(const at of [async.draftAt,lock.handoff,async.end])stops.push({at,ms:at===async.end?2100:1000});
     }else if(misses===2){
-      notes.push([0,'Neither block is ready.','B rebuilds both blocks from their confirmed prefixes. Neither schedule has work for A yet.'],
-        [repairEnd,'Both rebuilds are ready.','A can start Loop 2 for both requests. There was no verification to overlap with recovery.']);
+      notes.push([0,'Both requests need a rebuild.','B rebuilds X for both requests. Neither schedule has work for A yet.'],
+        [lock.handoff,'Both rebuilds are ready.','A can now start Loop 2 for both requests.'],
+        [end,'Both finish together.','With no ready request, GPU A had to wait for the rebuild in both schedules.']);
     }else{
-      notes.push([0,'Both blocks are ready.','A verifies Y₁ and Y₂ together in both schedules. B uses their Loop 1 outputs to prepare Z₁ and Z₂.'],
-        [lock.first.at,'Both requests advance together.','Z₁ and Z₂ are ready for A at the same time in both schedules.']);
+      notes.push([0,'Both requests are ready.','A verifies X for both requests while B uses their Loop 1 outputs to prepare Y.'],
+        [end,'Both finish together.','With no rebuild, the two schedules hand off X at the same time.']);
     }
     const view=paint(el,W,pitch*2+4,L,R,end,base,work,ranges,
-      'Lockstep and async on the same time axis. '+notes.map(n=>n[2]).join(' '),overlay);
-    const marks=el.querySelectorAll('.verified'),cursor=el.querySelector('[data-cursor]');
+      'Time until request 1 commits X. '+notes.map(n=>n[2]).join(' '),overlay);
+    const marks=el.querySelectorAll('[data-at]'),cursors=el.querySelector('[data-cursor]');
     const readout=el.closest('figure').querySelector('.readout');
     let last;
     return {...view,unit:'units',stops,label:()=>last[1],update(t){
       view.update(t);
-      cursor.setAttribute('visibility',t===end?'hidden':'visible');
+      // Each playhead stops at its own completion marker.
+      cursors.setAttribute('visibility',t===end?'hidden':'visible');
+      cursors.classList.toggle('async-done',t>=async.end);
       marks.forEach(m=>m.setAttribute('visibility',t>=+m.dataset.at?'visible':'hidden'));
       const note=notes.findLast(([at])=>t>=at);
       if(note!==last){readout.innerHTML='<b>'+note[1]+'</b> '+note[2];last=note;}

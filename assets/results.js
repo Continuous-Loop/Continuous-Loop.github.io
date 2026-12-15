@@ -24,10 +24,16 @@
     speedups[c] = rates[c].map(row => withMean(benchmarks.map((_,b) => row[b]/rates[c][ar][b])));
   }
 
-  const lockRate = rates[8][lock][average], asyncRate = rates[8][fixed][average];
-  el('async-takeaway').innerHTML = 'At eight concurrent requests, async raises average total throughput across our six benchmarks from <b>'+
-    fmt(lockRate)+' to '+fmt(asyncRate)+' Tok/s</b> (+'+((asyncRate/lockRate-1)*100).toFixed(1)+
-    '%). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
+  // These are full-concurrency, two-step decode rounds across all hit patterns.
+  const roundMs = method => withMean(benchmarks.map((_,b)=>values[2][method][b][3]))[average];
+  const lockMs = roundMs(lock), asyncMs = roundMs(fixed);
+  el('async-round').innerHTML = 'Across our six benchmarks with two concurrent requests, a full decode round (two steps) takes <b>'+
+    fmt(lockMs)+' ms in lockstep</b> and <b>'+fmt(asyncMs)+' ms in async</b> on average. That’s '+
+    ((1-asyncMs/lockMs)*100).toFixed(1)+'% less time per round. The smaller verification batches also commit fewer tokens per round.';
+  const gain = c => ((rates[c][fixed][average]/rates[c][lock][average]-1)*100).toFixed(1)+'%';
+  el('async-takeaway').innerHTML = 'Total throughput rises by <b>'+gain(2)+'</b> with two requests and <b>'+gain(8)+
+    '</b> with eight (from '+fmt(rates[8][lock][average])+' to '+fmt(rates[8][fixed][average])+
+    ' Tok/s). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
 
   function renderTable() {
     const table = el('single-table');
