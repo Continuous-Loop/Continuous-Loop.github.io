@@ -6,7 +6,7 @@
   const sum = xs => xs.reduce((a,b) => a+b,0);
   const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
   const ink = {draft:'--draft',pre:'--pre',core1:'--pass1',core2:'--pass2',core3:'--pass3',
-    core:'--pass2',tail:'--read',head:'--head',other:'--other'};
+    tail:'--read',head:'--head',other:'--other'};
   const names = {draft:'DFlash2 draft',pre:'Prelude',core1:'Core pass 1',core2:'Core pass 2',
     core3:'Core pass 3',core:'Mixed core',tail:'Coda',head:'LM head',other:'Other time',wait:'Waiting for the next batch'};
   const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
@@ -135,8 +135,8 @@
       }
     };
     for(const [method,title,keys] of [
-      [plain,'Plain DFlash2',['draft','pre','core1','core2','core3','tail','head','other']],
-      [tree,'2DSD Stage 2b',['draft','pre','core','tail','head','other']]
+      [plain,'DFlash2',['draft','pre','core1','core2','core3','tail','head','other']],
+      [tree,'2DSD',['draft','pre','core','tail','head','other']]
     ]){
       const isTree=method===tree;
       ground+=txt(0,y+16,title,'series-name');
@@ -163,14 +163,16 @@
         for(const [row,k] of keys.entries()){
           const ms=step.ms[k];
           const info=title+' · Step '+(i+1)+' · '+names[k]+' · '+fmt(ms)+' ms ('+fmt(t)+'–'+fmt(t+ms)+' ms)';
-          if(ms>0)work+=rect(x(t),top+row*dy,x(t+ms)-x(t),h,fill(k),info,1.7);
+          // The mixed-depth core uses the color of the step in this three-step window.
+          const colorKey = k==='core' ? 'core'+(i+1) : k;
+          if(ms>0)work+=rect(x(t),top+row*dy,x(t+ms)-x(t),h,fill(colorKey),info,1.7);
           t+=ms;
         }
         const edge=x(t);
         const emitted={tree:isTree,time:t,amount:step.tokens};
         events.push(emitted);
         work+=line(edge,top-4,edge,bottom+3,'hair');
-        const marker=(isTree?'2DSD':'Plain')+' · Step '+(i+1)+' commits '+fmt(step.tokens)+' tokens on average';
+        const marker=title+' · Step '+(i+1)+' commits '+fmt(step.tokens)+' tokens on average';
         work+=rect(edge-1.3,bottom-1,2.6,7,'var(--label)',marker,1);
         // Labels switch on at the end of each step. Nothing is credited mid-step.
         ground+='<g data-count="'+(events.length-1)+'">'+txt(mid,bottom+20,'+'+fmt(step.tokens)+(narrow?'':' tokens'),'bold-number','middle')+'</g>';
@@ -186,11 +188,11 @@
     }
     axis(y+5);
     const view=paint(el,W,y+12,L,R,end,ground,work,ranges,
-      c+' concurrent request'+(c==='1'?'':'s')+'. Measured mean times. Plain DFlash2 and 2DSD deliver '+fmt(plain.round_tokens)+' and '+fmt(tree.round_tokens)+' tokens per round in '+fmt(plain.round_ms)+' and '+fmt(tree.round_ms)+' milliseconds respectively.');
+      c+' concurrent request'+(c==='1'?'':'s')+'. Measured mean times. DFlash2 and 2DSD deliver '+fmt(plain.round_tokens)+' and '+fmt(tree.round_tokens)+' tokens per round in '+fmt(plain.round_ms)+' and '+fmt(tree.round_ms)+' milliseconds respectively.');
     const figure=el.closest('figure'),counter=figure.querySelector('.commits');
     const counts=el.querySelectorAll('[data-count]');
     const ratio=k=>(tree[k]/plain[k]).toFixed(2)+'×';
-    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD commits <b>'+ratio('round_tokens')+'</b> as many tokens as plain DFlash2 per round, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('full_tps')+'</b> the throughput.';
+    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD commits <b>'+ratio('round_tokens')+'</b> as many tokens as DFlash2 per round, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('full_tps')+'</b> the throughput.';
     let last=-1;
     return {...view,unit:'ms',label:t=>t.toFixed(2)+' ms',update(t){
       view.update(t);
@@ -200,7 +202,7 @@
       last=done.length;
       counts.forEach((node,j)=>node.setAttribute('visibility',hit(events[j])?'visible':'hidden'));
       const value=k=>fmt(sum(done.filter(e=>e.tree===k).map(e=>e.amount)));
-      counter.innerHTML='<span>Tokens committed so far</span><span>Plain <b>'+value(false)+'</b></span><span>2DSD <b>'+value(true)+'</b></span>';
+      counter.innerHTML='<span>Tokens committed so far</span><span>DFlash2 <b>'+value(false)+'</b></span><span>2DSD <b>'+value(true)+'</b></span>';
     }};
   }
 
@@ -313,5 +315,5 @@
   const coreTime=(c,method)=>fmt(sum(metrics[c][method].slots.map(slot=>
     sum(Object.entries(slot.ms).filter(([k])=>k.startsWith('core')).map(([,ms])=>ms)))));
   document.getElementById('round-takeaway').textContent=
-    'As concurrency rises from 1 to '+high+', the ratio of tokens per round changes from '+factor(1,'round_tokens')+'× to '+factor(high,'round_tokens')+'×. The time ratio grows from '+factor(1,'round_ms')+'× to '+factor(high,'round_ms')+'×. Look at the core alone. At '+high+' requests, the three mixed batches take '+coreTime(high,'2dsd')+' ms, compared with '+coreTime(high,'plain')+' ms for the three passes of plain DFlash2.';
+    'As concurrency rises from 1 to '+high+', the ratio of tokens per round changes from '+factor(1,'round_tokens')+'× to '+factor(high,'round_tokens')+'×. The time ratio grows from '+factor(1,'round_ms')+'× to '+factor(high,'round_ms')+'×. Look at the core alone. At '+high+' requests, the three mixed batches take '+coreTime(high,'2dsd')+' ms, compared with '+coreTime(high,'plain')+' ms for the three passes of DFlash2.';
 })();

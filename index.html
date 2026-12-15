@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RelayLoop: Relaying the Loop Across GPUs for Speculative Decoding of Looped Transformers</title>
+  <title>ContinuousLoop</title>
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
   <link rel="stylesheet" href="assets/continuous.css?v=90e9a93e66">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js"></script>
-  <script defer src="assets/results.js?v=083323dbb9"></script>
-  <link rel="stylesheet" href="assets/bottlenecks.css?v=9103a3b211">
+  <script defer src="assets/results.js?v=a937da2cb3"></script>
+  <link rel="stylesheet" href="assets/bottlenecks.css?v=9e9eecfa28">
   <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=aebf51601a"></script>
+  <script defer src="assets/bottlenecks.js?v=04c6ee7bc0"></script>
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -63,7 +63,7 @@
   <div class="copy">
     <p>Those six units buy something. By the time X commits, Y has finished two passes and Z has finished one. Once the pipeline fills, a block can finish at every step. To see whether we come out ahead, we need to count <em>everything</em> committed while the pipeline runs.</p>
     <h3><span class="num">02</span> More tokens can still mean less throughput</h3>
-    <p>We ran plain DFlash2 and 2DSD on a single A100 with the same three-pass target and seven draft tokens per block. Plain finishes a block in one step. For 2DSD we follow three consecutive steps, the time a surviving block takes to reach its final pass. Earlier blocks can commit in the first two steps, even if the new block never reaches the third.</p>
+    <p>We ran DFlash2 and 2DSD on a single A100 with the same three-pass target and seven draft tokens per block. DFlash2 finishes a block in one step. For 2DSD we follow three consecutive steps, the time a surviving block takes to reach its final pass. Earlier blocks can commit in the first two steps, even if the new block never reaches the third.</p>
   </div>
   <figure class="study" id="round-cost">
     <div class="instrument">
@@ -84,10 +84,6 @@
   </figure>
   <div class="copy">
     <p id="round-takeaway"></p>
-    <details class="table-toggle"><summary>How to read the timeline</summary>
-      <p>We time each stage during full-concurrency decoding. Each bar shows a mean duration. We draw the stages in execution order and group the remaining time at the end of each step. We count all tokens committed during that step, including corrections and bonuses. The mixed core runs positions at different depths in one batch.</p>
-      <p>We exclude prefill and refills. Round averages use complete one-step or three-step windows. Throughput includes all time at full concurrency, even the final steps before a refill. The values are averages across workloads, so dividing the two displayed means can give a slightly different rate.</p>
-    </details>
     <p class="bridge">What if X could keep running while another GPU gets Y ready? That is where RelayLoop starts.</p>
   </div>
 </section>
@@ -202,14 +198,14 @@
   <p id="progress" class="small"></p>
   <div class="copy">
     <h3>What the numbers measure</h3>
-    <p>AR, plain DFlash2 and 2DSD run on one GPU for one request. At higher concurrency, each runs on two independent replicas with half the slots on each. SSD and the four RelayLoop schedules use both GPUs cooperatively at every concurrency. In SSD, the verifier still executes all three core passes.</p>
+    <p>AR, DFlash2 and 2DSD run on one GPU for one request. At higher concurrency, each runs on two independent replicas with half the slots on each. SSD and the four RelayLoop schedules use both GPUs cooperatively at every concurrency. In SSD, the verifier still executes all three core passes.</p>
     <p>Full-concurrency decode counts only the intervals when all slots are occupied, excluding prefill. Total throughput includes prefill, refills and the final partially occupied steps. Both exclude model loading and graph capture. Speedup divides each method’s full-concurrency rate by AR’s at the same concurrency on the same benchmark.</p>
-    <p>A round spans one step for AR and plain DFlash2, three for 2DSD and two for SSD and the RelayLoop schedules. We count all tokens committed in that interval, including corrections and bonuses. For independent replicas, we average the two step counts. Individual blocks may overlap within a round.</p>
+    <p>A round spans one step for AR and DFlash2, three for 2DSD and two for SSD and the RelayLoop schedules. We count all tokens committed in that interval, including corrections and bonuses. For independent replicas, we average the two step counts. Individual blocks may overlap within a round.</p>
     <p>These measurements cover decoding efficiency. They do not establish answer quality or token-for-token equivalence.</p>
     <details class="table-toggle"><summary>Models, workloads and data</summary>
       <p><a href="https://huggingface.co/thinkingmachines/TML-d24-varloop-research">Target model</a> · <a href="https://huggingface.co/minseo25/2dsd-inkling-2-mini-varloop-dflash2-drafter">DFlash2 drafter</a> · <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a></p>
       <p id="workloads"></p>
-      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, plain DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison. They all use a precomputed table to map ready requests to batch rows and reuse CUDA graphs by batch width.</p>
+      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison. They all use a precomputed table to map ready requests to batch rows and reuse CUDA graphs by batch width.</p>
       <a href="assets/measurements.csv?v=f62fe47928" download>Download the benchmark table (CSV)</a>
     </details>
   </div>

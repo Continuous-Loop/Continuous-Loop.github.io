@@ -2,7 +2,7 @@
   'use strict';
   const {date,counts,values}=window.measurements;
   const names=['GSM8K','MATH-500','AIME25','HumanEval','MBPP','MT-Bench','LiveCodeBench'];
-  const methods=['AR','DFlash2 plain','2DSD','SSD','RelayLoop · lockstep','Async · fixed roles','Async + switching','Async + switching + pruning'];
+  const methods=['AR','DFlash2','2DSD','SSD','RelayLoop · lockstep','Async · fixed roles','Async + switching','Async + switching + pruning'];
   const widths=Object.keys(values);
   const el=id=>document.getElementById(id);
   const mean=list=>list.length?list.reduce((a,b)=>a+b,0)/list.length:null;
@@ -22,10 +22,10 @@
   const ratios=series.map(([i])=>widths.map(c=>totalTPS(c,i)/totalTPS(c,1)));
   const completed=Object.values(values).flat(2).filter(Boolean).length;
   const max=widths.length*names.length*methods.length;
-  el('finding').innerHTML='At 16 concurrent requests, total throughput rises from '+num(totalTPS('16',4))+' tok/s with lockstep to '+num(totalTPS('16',5))+' with async and '+num(totalTPS('16',6))+' with conditional switching. With pruning we reach <b>'+num(totalTPS('16',7))+' tok/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two plain DFlash2 replicas on the same '+common.length+' benchmarks.';
+  el('finding').innerHTML='At 16 concurrent requests, total throughput rises from '+num(totalTPS('16',4))+' tok/s with lockstep to '+num(totalTPS('16',5))+' with async and '+num(totalTPS('16',6))+' with conditional switching. With pruning we reach <b>'+num(totalTPS('16',7))+' tok/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two DFlash2 replicas on the same '+common.length+' benchmarks.';
   el('workloads').textContent=names.map((v,i)=>v+' ('+counts[i].toLocaleString('en-US')+')').join(' · ')+'.';
   el('plot-key').innerHTML=series.map(([,label,color,dash])=>'<span><i style="'+(dash?'border-top:2px dashed '+color:'background:'+color)+'"></i>'+label+'</span>').join('');
-  el('plot-caption').innerHTML='<b>Speedup over plain DFlash2.</b> At each concurrency, we divide each method’s mean total throughput (tok/s) by that of plain DFlash2. Both means give equal weight to '+common.map(i=>names[i]).join(', ')+'. Total time includes prefill, refills and the final partial batch. DFlash2 uses one GPU for a single request and two independent replicas otherwise. Select a request count to see its table.';
+  el('plot-caption').innerHTML='<b>Speedup over DFlash2.</b> At each concurrency, we divide each method’s mean total throughput (tok/s) by that of DFlash2. Both means give equal weight to '+common.map(i=>names[i]).join(', ')+'. Total time includes prefill, refills and the final partial batch. DFlash2 uses one GPU for a single request and two independent replicas otherwise. Select a request count to see its table.';
   function chart(){
     const parent=el('plot');
     const W=Math.max(280,parent.clientWidth),H=W<520?270:314,left=46,right=23,top=45,bottom=H-40;
@@ -46,11 +46,11 @@
       svg+=ratios[k].map((r,j)=>'<circle cx="'+x(j)+'" cy="'+y(r)+'" fill="'+color+'" stroke="var(--bg)" stroke-width="1.5" r="4.6"/>').join('');
     }
     widths.forEach((c,j)=>{
-      const tooltip=c+' concurrent request'+(c==='1'?'':'s')+' · Total throughput\nDFlash2 plain  1.000×  ('+num(totalTPS(c,1))+' tok/s)\n'+series.map(([i],k)=>methods[i]+'  '+ratios[k][j].toFixed(3)+'×  ('+num(totalTPS(c,i))+' tok/s)').join('\n');
+      const tooltip=c+' concurrent request'+(c==='1'?'':'s')+' · Total throughput\nDFlash2  1.000×  ('+num(totalTPS(c,1))+' tok/s)\n'+series.map(([i],k)=>methods[i]+'  '+ratios[k][j].toFixed(3)+'×  ('+num(totalTPS(c,i))+' tok/s)').join('\n');
       svg+=label(x(j),H-13,c,c===width?'tick selected':'tick')+
         '<rect class="pointhit" data-c="'+c+'" x="'+(x(j)-delta/2)+'" y="'+(top-11)+'" width="'+delta+'" height="'+(H-top+10)+'" fill="transparent"><title>'+tooltip+'</title></rect>';
     });
-    parent.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Speedup over plain DFlash2 based on total tokens per second at 1, 2, 4, 8 and 16 concurrent requests">'+svg+'</svg>';
+    parent.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Speedup over DFlash2 based on total tokens per second at 1, 2, 4, 8 and 16 concurrent requests">'+svg+'</svg>';
     parent.querySelectorAll('[data-c]').forEach(node=>node.onclick=()=>select(node.dataset.c));
   }
   function matrix(){
