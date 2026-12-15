@@ -206,83 +206,96 @@
     }};
   }
 
-  // [block, physical GPU, job, start, successive stage boundaries].
-  // Only the initial phase differs. Each review feeds its draft immediately.
+  // One continuous illustration. Reference: GSM8K, C=16, adaptive steps 25–28.
+  // Compute widths are shared. Only exposed handoffs, dispatch and readback
+  // use schematic spacing. All lengths below are drawing units, not ms.
   function handoffSchedule(){
     const {draft,pre,pass,readout}=dualGpuStageWidths;
-    const rows=[],turns=[],waits=[];
-    function add(id,gpu,job,start,...durations){
-      const row=[id,gpu,job,start];
-      for(const dt of durations)row.push(row.at(-1)+dt);
-      rows.push(row);
-      return row.at(-1);
+    const widths={draft,pre,core1:pass,core2:pass,core3:pass,tail:readout};
+    const rows=[],turns=[];
+    function add(gpu,id,job,start,...parts){
+      let end=start;
+      const stages=[];
+      for(const part of parts){
+        const [kind,duration,detail]=typeof part==='string'?[part,widths[part]]:part;
+        stages.push({kind,detail,from:end,to:end+duration});
+        end+=duration;
+      }
+      rows.push({gpu,id,job,start,end,stages});
+      return end;
     }
-    let verifier=0,reviewStart=0,parent='X';
-    // Start the illustration with B's review already under way when A enters P2.
-    const startOffset=pass-pre-draft;
-    let verdict=add(parent,verifier,'verify',startOffset,pass,pass,readout);
-    for(const child of ['Y','Z','U']){
+    const other=(dt,detail)=>['other',dt,detail];
+    // Enter during the preceding tick, before P1 of X and the last readout of W.
+    let available=add(1,'W','previous',0,'core3','tail');
+    let firstEnd=add(0,'X','first',3,'pre','core1');
+    let parent='X',verifier=0,afterKeep=false;
+    for(const [child,setup] of [['Y',2],['Z',7],['U',8],['V',5]]){
       const producer=1-verifier;
-      const draftStart=add(parent,producer,'review',reviewStart,readout);
-      const first=add(child,producer,'draft',draftStart,draft,pre,pass);
+      // After a switch P2 overlaps the parent verdict. P3 cannot cross it.
+      const p2Start=afterKeep?available:firstEnd;
+      const p2End=add(verifier,parent,'second',p2Start,
+        other(afterKeep?3:2,afterKeep?'Receive P1':'Prepare P2'),'core2');
+      if(p2End<available)add(verifier,parent,'wait',p2End,['wait',available-p2End,'Parent verdict']);
+      const bridge=afterKeep?[]:[other(3,'Install verification state')];
+      const verdict=add(verifier,parent,'final',Math.max(p2End,available),...bridge,
+        'core3','tail',other(2,'Read back the verdict'));
+      // The reviewer needs both the actual P1 output and the parent verdict.
+      const reviewStart=Math.max(firstEnd,available);
+      const draftStart=add(producer,parent,'review',reviewStart,
+        other(setup,afterKeep?'Update the retained state':'Receive P1 and prepare review'),'tail');
+      const first=add(producer,child,'draft',draftStart,'draft','pre','core1');
       const swap=first<verdict;
-      if(first>verdict)waits.push({gpu:verifier,child,from:verdict,to:first});
+      if(verdict<first)add(verifier,child,'wait',verdict,['wait',first-verdict,'Wait for P1 of '+child]);
       if(swap)verifier=producer;
       turns.push({parent,child,first,verdict,swap,verifier:verifier?'B':'A'});
-      reviewStart=Math.max(first,verdict);
-      verdict=add(child,verifier,'verify',first,pass,pass,readout);
+      afterKeep=!swap;
+      firstEnd=first;
+      available=Math.max(first,verdict);
       parent=child;
     }
-    const end=reviewStart;
-    return {end,rows:rows.filter(r=>r[3]<end),turns,waits};
+    if(firstEnd<available)add(verifier,parent,'second',firstEnd,other(2,'Prepare P2'),'core2');
+    return {end:available,rows,turns};
   }
   function roleTimeline(el,W){
     const panel=el.closest('figure');
-    const sequence={
-      draft:['draft','pre','core1'],review:['tail'],verify:['core2','core3','tail']
-    };
     const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C+H'};
-    const jobs={draft:'Draft',review:'Review',verify:'Verify'};
-    const short={draft:'Draft',review:'Rev',verify:'Verify'};
-    const {end,rows,turns,waits}=handoffSchedule();
+    const jobs={first:'Start',previous:'Finish',second:'Verify',final:'Verify',review:'Review',draft:'Draft',wait:'Wait for'};
+    const {end,rows,turns}=handoffSchedule();
     const narrow=W<580,tiny=W<400;
     const L=tiny?42:narrow?52:64,R=W-4;
     const scale=(R-L)/end;
     const x=t=>L+scale*t;
     const top=53,h=narrow?31:39,gap=26,bottom=top+h*2+gap;
     const decisionY=bottom+57;
-    panel.querySelector('.lesson-key').innerHTML=key.map(k=>{
-      if(k==='wait')return waits.length?'<span><i class="hatch"></i>Wait</span>':'';
-      const label=names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
+    panel.querySelector('.lesson-key').innerHTML=[...key.slice(0,-1),'other','wait'].map(k=>{
+      if(k==='wait')return '<span><i class="hatch"></i>Wait</span>';
+      const label=k==='other'?'Other':names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
       return '<span><i style="--ink:var('+ink[k]+')"></i>'+label+'</span>';
     }).join('');
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
     let work='',overlay='';
     for(const gpu of [0,1]){
       const y=top+gpu*(h+gap);
-      const lane=rows.filter(r=>r[1]===gpu);
-      ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong');
-      const laneStart=x(lane[0][3]);
-      ground+=track(laneStart,y,R-laneStart,h);
-      for(const wait of waits){
-        if(wait.gpu!==gpu||wait.from>=end)continue;
-        const tip=(gpu?'GPU B':'GPU A')+' · Wait for '+wait.child+'’s first pass';
-        const bar=rect(x(wait.from),y,x(wait.to)-x(wait.from),h,fill('wait','handoff'),tip,0);
-        work+=bar.replace('<rect ','<rect data-stage="wait" ');
-      }
-      for(const [id,,job,...times] of lane){
-        const a=x(times[0]),b=x(Math.min(end,times.at(-1))),room=b-a;
+      const lane=rows.filter(r=>r.gpu===gpu),begin=x(lane[0].start);
+      ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong')+track(begin,y,R-begin,h);
+      for(const row of lane){
+        const {id,job,start,stages}=row;
         const label=jobs[job]+' '+id;
-        const text=room<11||times.at(-1)>end?'':room>=label.length*6.5+3?label:
-          room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'&&id!=='X'?'':id;
-        if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
-        for(const [i,k] of sequence[job].entries()){
-          if(times[i]>=end)break;
-          const left=x(times[i]),width=scale*(times[i+1]-times[i]);
-          const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+names[k];
-          const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
+        // A single verification label spans P2, P3 and the final readout.
+        if(job!=='final'&&job!=='wait'&&row.end<=end){
+          const stop=job==='second'?rows.find(r=>r.id===id&&r.job==='final').end:row.end;
+          const a=x(Math.max(0,start)),b=x(stop),room=b-a;
+          const text=room>=label.length*6.6+3?label:job==='review'?(room>=34?'Rev '+id:''):id;
+          if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
+        }
+        for(const {kind:k,detail,from,to} of stages){
+          if(from>=end)break;
+          const left=x(from),width=scale*(to-from);
+          const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+(k==='other'?'Other · '+detail:detail||names[k]);
+          const bar=rect(left,y,width,h,fill(k,'handoff'),tip,k==='other'||k==='wait'?0:Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
-          const visible=Math.min(width,R-left),cx=left+visible/2,cy=y+h/2;
+          if(!letters[k])continue;
+          const a=Math.max(L,left),visible=Math.min(x(to),R)-a,cx=a+visible/2,cy=y+h/2;
           if(k==='tail'&&visible<24){
             work+='<g transform="translate('+cx+' '+cy+') rotate(-90)">'+
               txt(0,3,letters[k],'ink on-orange slim','middle')+'</g>';
@@ -293,6 +306,11 @@
         }
       }
     }
+    const p1End=rows.find(r=>r.job==='first').end;
+    const reviewX=rows.find(r=>r.job==='review').stages.at(-1).from;
+    const source=x(p1End),dest=x(reviewX),edge=top+h+gap;
+    work+='<path class="pass-transfer" d="M'+source+' '+(top+h)+' L'+dest+' '+(edge-3)+'"/>'+
+      '<path fill="var(--label-2)" d="M'+dest+' '+edge+'l-4 -6h7Z"/>';
     for(const [i,{first,verdict,swap,verifier}] of turns.entries()){
       const cx=x(first),cls=swap?'switch':'keep';
       const firstOnA=swap?verifier==='A':verifier==='B';
@@ -315,14 +333,18 @@
     const labels=turns.map(({child,swap,verifier})=>
       (swap?'Switch to ':'Keep ')+verifier+' for '+child+'.');
     const view=paint(el,W,decisionY+24,L,R,end,ground,windowed,[[top-4,bottom+4]],
-      'ContinuousLoop. B starts reviewing X before A begins pass 2. '+labels.join(' '),overlay);
+      'ContinuousLoop. A finishes P1 of X before B can review X. '+labels.join(' '),overlay);
     const markers=[...el.querySelectorAll('[data-at]')];
-    const steps=[[0,'Two views of X.','B starts reviewing X just before A begins P2. As soon as B finishes the review, it drafts Y.']];
+    const steps=[
+      [0,'Two blocks in flight.','A runs the prelude and P1 of X while B finishes the previous block, W.'],
+      [p1End,'X’s first pass is ready.','A can continue with P2. B needs the P1 output and the verdict on W before it can review X.'],
+      [reviewX,'Review X.','B uses A’s P1 output to review X and then drafts Y. A continues verifying X.']
+    ];
     for(const {parent,child,first,verdict,swap,verifier} of turns){
       const other=verifier==='A'?'B':'A';
       if(swap){
         steps.push([first,'Switch to '+verifier+'.',
-          verifier+' finishes P1 of '+child+' before '+other+' finishes verifying '+parent+'. '+verifier+' starts P2 immediately.']);
+          verifier+' finishes P1 of '+child+' before '+other+' finishes verifying '+parent+'. '+verifier+' takes over P2.']);
       }else{
         if(verdict<first)steps.push([verdict,verifier+' waits.',
           verifier+' has finished verifying '+parent+', but '+other+' is still running P1 of '+child+'.']);
