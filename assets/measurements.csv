@@ -109,7 +109,7 @@ concurrency,method,benchmark,prompts,full_decode_tok_s,total_tok_s,tokens_per_ro
 2,Async with conditional switching and pruning,AIME25,30,483.285231,446.442867,12.814799,26.516017,3.307344
 2,Async with conditional switching and pruning,HumanEval,164,428.353099,392.941912,11.630621,27.151948,2.919281
 2,Async with conditional switching and pruning,MBPP,500,421.50561,390.177221,11.415128,27.081793,2.866361
-2,Async with conditional switching and pruning,MT-Bench,80,,,,,
+2,Async with conditional switching and pruning,MT-Bench,80,299.362117,281.211485,7.968367,26.617819,2.02705
 2,Async with conditional switching and pruning,LiveCodeBench,1055,,,,,
 4,AR,GSM8K,1319,229.89494,217.741338,4.0,17.399252,1.0
 4,AR,MATH-500,500,228.442536,219.95065,4.0,17.509874,1.0
@@ -151,7 +151,7 @@ concurrency,method,benchmark,prompts,full_decode_tok_s,total_tok_s,tokens_per_ro
 4,Async fixed roles,AIME25,30,744.863006,619.727151,25.3855,34.080763,3.29348
 4,Async fixed roles,HumanEval,164,669.686331,588.378388,23.642759,35.304228,2.960641
 4,Async fixed roles,MBPP,500,656.954152,585.430176,23.071276,35.118548,2.895785
-4,Async fixed roles,MT-Bench,80,,,,,
+4,Async fixed roles,MT-Bench,80,464.309941,413.598056,16.172629,34.831538,2.03371
 4,Async fixed roles,LiveCodeBench,1055,,,,,
 4,Async with conditional switching,GSM8K,1319,698.730722,582.030228,23.826106,34.099125,3.039348
 4,Async with conditional switching,MATH-500,500,857.953248,743.044937,28.727288,33.483512,3.755663

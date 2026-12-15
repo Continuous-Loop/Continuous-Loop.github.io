@@ -65,11 +65,11 @@
     </table>
   </div>
   <p class="small">* Assuming the review of Y₁ also hits. The rebuilt Y₂ starts from a confirmed anchor, so it can enter verification on the next step.</p>
-  <p>The two requests are now a block apart. That is fine. They can still share the next verification batch. If every request misses, A has nothing to verify. Try <a href="#race" id="all-miss">Both miss</a> in the schedule above.</p>
+  <p>The two requests are now a block apart. They can still share the next verification batch. If every request misses, A has nothing to verify. Try <a href="#race" id="all-miss">Both miss</a> in the schedule above.</p>
 </section>
 <section id="switch">
   <h2>Let the finish order decide</h2>
-  <p>Even when every guess hits, B can finish the first pass of Y while A is still reading out X. Waiting for A leaves B idle. Always switching roles creates the opposite problem when A finishes first.</p>
+  <p>Even when every guess hits, B can finish the first pass of Y while A is still reading out X. Waiting for A leaves B idle. But when A finishes first, B already has enough information to avoid running pass 2 on a bad guess. We let the first available result decide.</p>
   <figure class="bleed" id="handoff">
     <div class="instrument">
       <div class="strip"><h3>Who runs pass 2 of Y?</h3>
@@ -88,7 +88,7 @@
   <p>B goes straight into pass 2 on <em>both</em> speculative blocks. When X’s verdict arrives, A can use the surviving pass-1 state for review. B keeps only the matching request for pass 3. A drafts the next block for that request and rebuilds the other one.</p>
   <h3>The verdict finishes first. Stay.</h3>
   <p>A already knows which guess was right. As soon as B hands over pass 1, A runs passes 2 and 3 only for the survivor. B keeps its drafting role. If both completion events are visible at the decision point, we take this path.</p>
-  <p>The trade is narrow. Starting pass 2 early can hide some of the wait, but every miss then wastes a pass-2 row. To switch at all, each GPU must have access to the right history for each pass. Shared weights still produce different keys and values at different depths.</p>
+  <p>We compare two events. One marks the end of Y’s first pass. The other fires when X’s final predictions reach the host, slightly after the head finishes. Starting pass 2 early can hide some of the wait, but every miss then wastes a pass-2 row. To switch at all, each GPU must have access to the right history for each pass. Shared weights still produce different keys and values at different depths. The GPUs exchange updates to the per-pass caches as they go, so the next handoff can reuse the prefix.</p>
 </section>
 <section class="band" id="pruning">
   <h2>How much of a block is worth finishing?</h2>
@@ -113,10 +113,11 @@
   </figure>
   <p>We check twice. A review available at the entrance to pass 3 can shorten both pass 3 and the readout. A review that arrives while pass 3 is running can still shorten the coda and head. Once the coda starts, we leave the whole block alone.</p>
   <p>The packing decision is a batch decision. If removing the suffixes would leave the same physical batch width, we keep everything. If we do shorten a block and the target would have accepted still more, the last retained prediction becomes the new anchor. We give up that extra progress and continue from there. There is no second check of the skipped suffix.</p>
+  <p>This last rule matters at low concurrency. A single surviving block takes eight physical positions even if we only need three. With four blocks, a request for 22 positions rounds up to 24, saving a quarter of the original 32. Drag the slider to draft 6 to see the saving disappear.</p>
 </section>
 <section id="results" class="wide">
   <div class="copy"><h2>Results</h2>
-    <p>We run greedy decoding on two A100 80 GB GPUs with TML-d24-varloop-research at three passes and its 2DSD Inkling-2-Mini VarLoop DFlash2 drafter. The same prompts run to EOS or 1,024 new tokens. Each benchmark fills its own request slots as answers finish.</p>
+    <p>We use a pair of A100 80 GB GPUs for greedy decoding with TML-d24-varloop-research at three passes and its 2DSD Inkling-2-Mini VarLoop DFlash2 drafter. The same prompts run to EOS or 1,024 new tokens. Each benchmark fills its own request slots as answers finish.</p>
     <p class="hook" id="finding"></p>
   </div>
   <figure id="scaling">
@@ -146,7 +147,7 @@
     <details class="table-toggle"><summary>Models, workloads and data</summary>
       <p><a href="https://huggingface.co/thinkingmachines/TML-d24-varloop-research">Target model</a> · <a href="https://huggingface.co/minseo25/2dsd-inkling-2-mini-varloop-dflash2-drafter">DFlash2 drafter</a> · <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a></p>
       <p id="workloads"></p>
-      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, plain DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison.</p>
+      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, plain DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison. They all use a precomputed table to map ready requests to batch rows and reuse CUDA graphs by batch width.</p>
       <a href="assets/measurements.csv" download>Download the benchmark table (CSV)</a>
     </details>
   </div>
