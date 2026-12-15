@@ -206,40 +206,38 @@
     }};
   }
 
-  // [block, physical GPU, job, start/end pairs]. Keep the recording's four
-  // decisions, completing the first and last blocks on the same relative axis.
+  // [block, physical GPU, job, start/end pairs]. The window opens on X:
+  // A is in pass 2 when B begins the shallow coda. Both lanes share this origin.
   // Separate near-coincident edges so pass 3 and pass 1 don't look synchronized.
   const handoffJobs=[
-    ['X',0,'draft', 0, 3.3, 3.3, 8.2, 8.2, 17.8],
-    ['X',0,'verify', 18.2, 30.8, 31.5, 42.9, 42.9, 46.8, 46.8, 47.8],
-    ['Y',0,'verify', 50.5, 63, 63.1, 77.5, 77.5, 81.4, 81.4, 82.3],
-    ['Z',0,'review', 83.3, 89.1, 89.1, 89.9],
-    ['U',0,'draft', 90.1, 93.4, 93.4, 98.2, 98.2, 107.7],
-    ['U',0,'verify', 108.1, 120.6, 121.3, 131.2, 131.2, 138.6, 138.6, 139.5],
-    ['X',1,'review', 25.6, 31.1, 31.1, 31.9],
-    ['Y',1,'draft', 32.1, 35.3, 35.3, 40.2, 40.2, 49.8],
-    ['Y',1,'review', 50.9, 56.6, 56.6, 57.5],
-    ['Z',1,'draft', 57.6, 60.9, 60.9, 65.8, 65.8, 75.3],
-    ['Z',1,'verify', 75.7, 88.2, 89, 101.4, 101.4, 107.2, 107.2, 108.1],
-    ['U',1,'review', 109.2, 114.7, 114.7, 115.6],
-    ['V',1,'draft', 115.7, 119, 119, 123.8, 123.8, 133.4],
-    ['V',1,'verify', 133.8, 146.4, 147.2, 159.7, 159.7, 165.4, 165.4, 166.3]
+    ['X',0,'verify', 0, 5.2, 5.9, 17.3, 17.3, 21.2, 21.2, 22.2],
+    ['Y',0,'verify', 24.9, 37.4, 37.5, 51.9, 51.9, 55.8, 55.8, 56.7],
+    ['Z',0,'review', 57.7, 63.5, 63.5, 64.3],
+    ['U',0,'draft', 64.5, 67.8, 67.8, 72.6, 72.6, 82.1],
+    ['U',0,'verify', 82.5, 95, 95.7, 105.6, 105.6, 113, 113, 113.9],
+    ['X',1,'review', 0, 5.5, 5.5, 6.3],
+    ['Y',1,'draft', 6.5, 9.7, 9.7, 14.6, 14.6, 24.2],
+    ['Y',1,'review', 25.3, 31, 31, 31.9],
+    ['Z',1,'draft', 32, 35.3, 35.3, 40.2, 40.2, 49.7],
+    ['Z',1,'verify', 50.1, 62.6, 63.4, 75.8, 75.8, 81.6, 81.6, 82.5],
+    ['U',1,'review', 83.6, 89.1, 89.1, 90],
+    ['V',1,'draft', 90.1, 93.4, 93.4, 98.2, 98.2, 107.8],
+    ['V',1,'verify', 108.2, 120.8, 121.6, 134.1, 134.1, 139.8, 139.8, 140.7]
   ];
   // Only the exposed portions of transfers and state updates can occupy a lane.
   // Merge concurrent work, then separate those spans from a dependency wait.
   const handoffOther=[
     [
-      [0,5.532], [18.068,18.13], [18.073,18.502], [30.836,31.125],
-      [30.853,31.468], [49.263,49.638], [49.924,50.452], [63.026,63.281],
-      [82.429,82.771], [83.107,83.214], [90.126,90.316], [107.959,108.024],
-      [107.96,108.397], [120.659,120.959], [120.674,121.288], [139.612,139.94]
+      [5.236,5.525], [5.253,5.868], [23.663,24.038], [24.324,24.852],
+      [37.426,37.681], [56.829,57.171], [57.507,57.614], [64.526,64.716],
+      [82.359,82.424], [82.36,82.797], [95.059,95.359], [95.074,95.688],
+      [114.012,114.34]
     ],
     [
-      [24.79,25.133], [25.469,25.585], [32.056,32.253], [50.017,50.08],
-      [50.019,50.372], [50.104,50.709], [50.722,50.802], [57.635,63.292],
-      [75.518,75.95], [75.52,75.596], [88.261,88.549], [88.285,88.898],
-      [108.254,108.587], [109.053,109.171], [115.73,115.914], [133.649,134.063],
-      [133.651,133.723], [146.524,147.132]
+      [6.456,6.653], [24.417,24.48], [24.419,24.772], [24.504,25.109],
+      [25.122,25.202], [32.035,37.692], [49.918,50.35], [49.92,49.996],
+      [62.661,62.949], [62.685,63.298], [82.654,82.987], [83.453,83.571],
+      [90.13,90.314], [108.049,108.463], [108.051,108.123], [120.924,121.532]
     ]
   ];
   function handoffGaps(lane,gpu,waits){
@@ -304,7 +302,7 @@
         const a=x(times[0]),b=x(times.at(-1)),room=b-a;
         const label=jobs[job]+' '+id;
         const text=room>=label.length*6.5+3?label:
-          room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'?'':id;
+          room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'&&id!=='X'?'':id;
         if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
         for(const [i,k] of sequence[job].entries()){
           const left=x(times[i*2]),width=x(times[i*2+1])-left;
@@ -332,11 +330,10 @@
     }
     ground+=txt(0,decisionY+17,'Verifier','axis','start');
     const view=paint(el,W,decisionY+24,L,R,end,ground,work,[[top-4,bottom+4]],
-      'ContinuousLoop. A keeps verification for Y. B takes Z, A takes U, and B takes V.',overlay);
+      'ContinuousLoop. A runs pass 2 of X as B begins its review. A keeps verification for Y. B takes Z, A takes U, and B takes V.',overlay);
     const markers=[...el.querySelectorAll('[data-at]')];
     const steps=[
-      [get('X','review')[3],'GPU A starts X.','A drafts X and runs the first pass. B will use that pass to review X.'],
-      [turns[0].first,'B prepares Y.','A verifies X while B reviews X and drafts Y. Watch which GPU finishes first.'],
+      [turns[0].first,'Two views of X.','A runs pass 2 of X while B reads out pass 1 to draft Y.'],
       [turns[1].first,'Keep A.','The verdict on X is ready when B finishes pass 1 of Y. A takes Y for pass 2. B keeps drafting.'],
       [turns[2].first,'Switch to B.','B finishes pass 1 of Z before A has the verdict on Y. B starts pass 2 of Z. A takes over drafting once Y is settled.'],
       [turns[3].first,'Switch to A.','B has finished pass 3 of Z, but its verdict is still pending. A starts pass 2 of U.'],
