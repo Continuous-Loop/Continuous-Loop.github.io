@@ -7,8 +7,9 @@
   const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
   const ink = {draft:'--draft',pre:'--pre',core1:'--pass1',core2:'--pass2',core3:'--pass3',
     tail:'--read',other:'--other'};
-  const names = {draft:'DFlash2 draft',pre:'Prelude',core1:'Core pass 1',core2:'Core pass 2',
-    core3:'Core pass 3',core:'Mixed core',tail:'Coda+head/review',other:'Other time',wait:'Waiting for the next batch'};
+  const names = {...loopStageNames,draft:'DFlash2 draft',core:'Mixed loops',
+    other:'Other time',wait:'Waiting for the next batch'};
+  const preVerify='Post-Loop (Pre-verify)',finalVerify='Post-Loop (Final-verify)';
   const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
   const txt = (x,y,s,cls='',anchor='start') => '<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+esc(s)+'</text>';
   const line = (x,y,x2,y2,cls='grid') => '<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" class="'+cls+'"/>';
@@ -62,7 +63,7 @@
     }
     guide(8,38,'X alone');
     for(const [k,t,len] of [['pre',0,1],['core1',1,2],['core2',3,2],['core3',5,2],['tail',7,1]]){
-      mark(t,len,k,29,18,'X alone · '+names[k],k.startsWith('core')?'P'+k.at(-1):k==='tail'?'C+H':'',k==='tail'?'ink on-orange':'inside');
+      mark(t,len,k,29,18,'X alone · '+names[k],k.startsWith('core')?(narrow?'L'+k.at(-1):names[k]):k==='tail'?'Post':'Pre',k==='tail'?'ink on-orange':'inside');
     }
     // The reference marker is fixed so the serial baseline remains visible during playback.
     ground+=line(x(8),26,x(8),50,'hair')+txt(x(8)+6,42,narrow?'8 units':'Commit at 8','axis');
@@ -77,15 +78,15 @@
         ground+=txt(L-10,y+j*dy+dy/2+3,i*3+j,'axis','end');
         ground+=track(x(5*i),y+j*dy,x(14)-x(5*i),dy-2);
       }
-      mark(i*5,1,'pre',y,bh,letter+' · prelude','Pre','inside');
+      mark(i*5,1,'pre',y,bh,letter+' · '+names.pre,'Pre','inside');
       for(let p=0;p<3-i;p++){
         const step=i+p, start=1+step*5;
         for(let j=0;j<3;j++){
-          const tip=letter+' · position '+(3*i+j)+' · core pass '+(p+1);
-          mark(start,2,'core'+(p+1),y+j*dy,dy-2,tip,j===1?(narrow?'P'+(p+1):'Pass '+(p+1)):'');
+          const tip=letter+' · position '+(3*i+j)+' · '+names['core'+(p+1)];
+          mark(start,2,'core'+(p+1),y+j*dy,dy-2,tip,j===1?(narrow?'L'+(p+1):names['core'+(p+1)]):'');
         }
         const tag=letter+' · '+(p===2?'final':'intermediate');
-        mark(start+2,1,'tail',y,bh,tag+' '+names.tail,'C+H','ink on-orange');
+        mark(start+2,1,'tail',y,bh,tag+' '+names.tail,'Post','ink on-orange');
         if(step<2)mark(start+3,2,'wait',y,bh,letter+' waits for '+['Y','Z'][step],narrow?'':'Wait','ink');
       }
     }
@@ -95,18 +96,18 @@
       'X would finish alone at 8. In a mixed-depth batch it waits for Y from 4 to 6 and Z from 9 to 11, then commits at 14.',
       '<g class="unit-grid">'+ticks+'</g>');
     const notes=[
-      [1,'X is ready.','The GPU runs its six prelude layers. Y and Z do not exist yet.'],
-      [3,'X runs pass 1.','The twelve core layers process all three positions together.'],
-      [4,'Read out X.','The coda and the vocabulary head predict where Y should start. X still needs two core passes.'],
-      [5,'X waits.','The GPU is busy drafting Y from the first readout.'],
-      [6,'X still waits.','Y must pass through the prelude before the two blocks can share the core.'],
-      [8,'One shared batch.','X runs pass 2 alongside Y’s pass 1. X alone would finish at time 8.'],
-      [9,'Read out X and Y.','The GPU checks X again and uses Y’s first prediction to start Z.'],
-      [10,'X and Y wait.','The drafter prepares Z. Both older blocks have another pass to run.'],
-      [11,'Z enters the prelude.','The next core batch needs inputs from all three blocks.'],
-      [13,'Three depths in one batch.','X runs pass 3, Y runs pass 2 and Z runs pass 1.'],
-      [14,'Read out all three blocks.','Only X has finished all three passes. The other predictions are provisional.'],
-      [Infinity,'X commits at 14.','Y has already run two passes and Z has run one. The GPU kept working through both waits.']
+      [1,'X enters Pre-Loop.','The GPU runs six layers to prepare X for Loop 1. Y and Z do not exist yet.'],
+      [3,'X runs Loop 1.','The twelve core layers process all three positions together.'],
+      [4,'Post-Loop reads out X.','The model predicts where Y should start. X still needs Loop 2 and Loop 3.'],
+      [5,'X waits.','The GPU drafts Y from the first readout.'],
+      [6,'X still waits.','Y must finish Pre-Loop before the blocks can share the core.'],
+      [8,'One shared batch.','X runs Loop 2 alongside Y’s Loop 1. X alone would finish at time 8.'],
+      [9,'Post-Loop checks X and Y.','The GPU uses Y’s first prediction to start Z.'],
+      [10,'X and Y wait.','The drafter prepares Z. Both older blocks still need the core.'],
+      [11,'Z enters Pre-Loop.','The next batch needs inputs from all three blocks.'],
+      [13,'Three depths in one batch.','X runs Loop 3, Y runs Loop 2 and Z runs Loop 1.'],
+      [14,'Post-Loop checks all three blocks.','Only X has finished Loop 3. The other predictions are provisional.'],
+      [Infinity,'X commits at 14.','Y has finished Loop 2 and Z has finished Loop 1. The GPU kept working through both waits.']
     ];
     const readout=el.closest('figure').querySelector('.readout');
     let prev;
@@ -122,7 +123,7 @@
     const end=Math.max(plain.round_ms,tree.round_ms),narrow=W<625,tiny=W<390;
     const L=tiny?94:narrow?104:114,R=W-10,x=t=>L+(R-L)*t/end;
     const dy=narrow?17:19,h=dy-4;
-    const short={draft:'Draft',pre:'Prelude',core1:'Pass 1',core2:'Pass 2',core3:'Pass 3',core:'Mixed core',tail:'Coda+head/review',other:'Other'};
+    const short={...names,draft:'Draft',other:'Other'};
     const ranges=[],events=[];
     let ground='',work='',y=0;
     const axis=base=>{
@@ -147,7 +148,7 @@
       ranges.push([top-4,bottom+3]);
       for(const [i,key] of keys.entries()){
         const ty=top+i*dy;
-        ground+=txt(L-10,ty+h/2+4,narrow?short[key]:names[key],key==='tail'?(tiny?'merged small':narrow?'merged compact':'merged'):'','end');
+        ground+=txt(L-10,ty+h/2+4,narrow?short[key]:names[key],'','end');
         ground+=track(L,ty,x(method.round_ms)-L,h);
       }
       let t=0;
@@ -237,7 +238,7 @@
       // Consecutive local passes run directly. Only a remote P1 needs a receive.
       const p2Start=afterKeep?available:firstEnd;
       const p2End=add(verifier,parent,'second',p2Start,
-        ...(afterKeep?[other(2,'Receive first-pass state')]:[]),'core2');
+        ...(afterKeep?[other(2,'Receive Loop 1 state')]:[]),'core2');
       if(p2End<available)add(verifier,parent,'wait',p2End,['wait',available-p2End,'Parent verdict']);
       // Compare the two compute edges. The following transfer still takes time.
       const verifyEnd=add(verifier,parent,'final',Math.max(p2End,available),'core3','tail');
@@ -248,7 +249,7 @@
         ...(afterKeep?[other(8,'Update the retained state')]:[]),'tail');
       const first=add(producer,child,'draft',draftStart,'draft','pre','core1');
       const swap=first<verifyEnd;
-      if(ready<first)add(verifier,child,'wait',ready,['wait',first-ready,'Wait for the first pass of '+child]);
+      if(ready<first)add(verifier,child,'wait',ready,['wait',first-ready,'Wait for Loop 1 of '+child]);
       if(swap)verifier=producer;
       turns.push({parent,child,first,verifyEnd,swap,verifier:verifier?'B':'A'});
       afterKeep=!swap;
@@ -274,7 +275,7 @@
     const swatch=color=>'<i style="--ink:var('+color+')"></i>';
     panel.querySelector('.lesson-key').innerHTML=key.slice(0,-2).map(k=>
       '<span>'+swatch(ink[k])+names[k]+'</span>').join('')+
-      '<span class="readout-key">'+swatch(ink.tail)+'Coda+head<span>/</span>'+swatch('--review')+'review</span>'+
+      '<span>'+swatch('--review')+preVerify+'</span><span>'+swatch(ink.tail)+finalVerify+'</span>'+
       '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Wait</span>';
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
     let work='',overlay='';
@@ -286,7 +287,7 @@
           if(to<=origin||from>=end)continue;
           const left=x(Math.max(origin,from)),width=x(to)-left;
           const shallow=k==='tail'&&job==='review';
-          const phase=k==='tail'?(shallow?'Shallow review':'Final coda+head'):detail||names[k];
+          const phase=k==='tail'?(shallow?preVerify:finalVerify):detail||names[k];
           const tip=device+' · '+(job==='previous'?'Handoff':id)+' · '+phase;
           const color=shallow?'var(--review)':fill(k,'handoff');
           const bar=rect(left,y,width,h,color,tip,k==='other'||k==='wait'?0:Math.min(2.8,width*.09));
@@ -296,7 +297,7 @@
         }
       }
     }
-    const stops=[],steps=[[0,0,'Two blocks in flight.','A starts pass 2 of X. B reviews X before drafting Y.']];
+    const stops=[],steps=[[0,0,'Two blocks in flight.','A starts Loop 2 of X. B runs Pre-verify on X to decide where to start Y.']];
     const revealDelay=430;
     const guide=(at,kind,gpu)=>
       '<g class="boundary '+kind+'" data-at="'+(at-origin)+'">'+
@@ -307,38 +308,38 @@
       const review=rows.find(r=>r.id===parent&&r.job==='review');
       const drafter=review.gpu?'B':'A',checker=review.gpu?'A':'B';
       const early=Math.min(first,verifyEnd),late=Math.max(first,verifyEnd);
-      const action=swap?'Switch P2 to '+verifier:'Keep P2 on '+verifier;
-      const order=swap?'L1 first':'Verify first';
+      const action=swap?'Switch Loop 2 to '+verifier:'Keep Loop 2 on '+verifier;
+      const order=swap?'Loop 1 first':'Final-verify first';
       labels.push(child+'. '+order+'. '+action+'.');
-      // Review keeps its pause. Only L1 and the final readout get guides.
-      stops.push({at:review.end-origin,ms:550},{at:early-origin,ms:750},{at:late-origin,ms:1700});
+      // Pre-verify leads straight into drafting. Pause only on the two comparison edges.
+      stops.push({at:early-origin,ms:750},{at:late-origin,ms:1700});
       overlay+=guide(first,'pass-edge',review.gpu)+guide(verifyEnd,'verify-edge',1-review.gpu);
       const center=(x(early)+x(late))/2;
-      const half=narrow?(tiny?26:32):51;
+      const half=narrow?(tiny?32:39):66;
       const labelX=Math.min(center,R-half-(turns.length-1-i)*(2*half+(tiny?3:6)));
       const cls=swap?'switch':'keep';
       overlay+='<g class="handoff-mark '+cls+'" data-at="'+(late-origin)+'">'+
         '<path class="decision-pin" d="M'+x(early)+' '+(bottom+9)+'v4H'+x(late)+'v-4M'+center+' '+(bottom+13)+'L'+labelX+' '+(decisionY-13)+'"/>'+
         txt(labelX,decisionY,order,'order','middle')+
         (narrow?txt(labelX,decisionY+15,swap?'Switch':'Keep','action','middle')+
-          txt(labelX,decisionY+29,'P2 on '+verifier,'action','middle'):
+          txt(labelX,decisionY+29,'Loop 2 on '+verifier,'action','middle'):
           txt(labelX,decisionY+18,action,'action','middle'))+'</g>';
       steps.push(
-        [review.end-origin,0,'Review of '+parent+' complete.',drafter+' drafts '+child+' while '+checker+' verifies '+parent+'.'],
-        [early-origin,0,swap?'Pass 1 of '+child+' complete.':'Verification of '+parent+' complete.',
-          swap?checker+' is still verifying '+parent+'.':checker+' waits for '+drafter+' to finish pass 1 of '+child+'.'],
-        [late-origin,0,'Compare the two lines.','Which finished first, pass 1 of '+child+' or verification of '+parent+'?'],
+        [review.end-origin,0,'Pre-verify sets up '+child+'.',drafter+' drafts '+child+' and runs Pre-Loop and Loop 1 while '+checker+' finishes '+parent+'.'],
+        [early-origin,0,swap?'Loop 1 of '+child+' complete.':'Final-verify of '+parent+' complete.',
+          swap?checker+' is still running Final-verify on '+parent+'.':checker+' waits for '+drafter+' to finish Loop 1 of '+child+'.'],
+        [late-origin,0,'Compare the two lines.','Which ended first, Loop 1 of '+child+' or Final-verify of '+parent+'?'],
         [late-origin,revealDelay,order+'. '+action+'.',
-          swap?drafter+' continues with pass 2 of '+child+'. '+checker+' takes over drafting.':
-               checker+' takes '+child+' for pass 2. '+drafter+' keeps drafting.']
+          swap?drafter+' continues with Loop 2 of '+child+'. '+checker+' takes over drafting.':
+               checker+' takes '+child+' for Loop 2. '+drafter+' keeps drafting.']
       );
     }
-    steps.push([duration,0,'Review of U complete.','A runs pass 2 of U while B finishes its review.']);
+    steps.push([duration,0,'Pre-verify of U complete.','B can start the next draft while A continues Loop 2 of U.']);
     // Show only the leading edge of the last P2 without shrinking the pass.
     ground+='<defs><clipPath id="handoff-window"><rect x="'+L+'" y="'+top+'" width="'+(R-L)+'" height="'+(bottom-top)+'"/></clipPath></defs>';
     work='<g clip-path="url(#handoff-window)">'+work+'</g>';
     const view=paint(el,W,decisionY+(narrow?40:31),L,R,duration,ground,work,[[top-7,bottom+9]],
-      'ContinuousLoop. A starts pass 2 of X while B prepares to review X. '+labels.join(' '),overlay);
+      'ContinuousLoop. A starts Loop 2 of X while B prepares to run Pre-verify on X. '+labels.join(' '),overlay);
     const cursorLine=el.querySelector('[data-cursor] .now');
     const guides=el.querySelectorAll('.boundary'),markers=el.querySelectorAll('.handoff-mark');
     const note=panel.querySelector('.readout');

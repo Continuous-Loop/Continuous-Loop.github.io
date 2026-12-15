@@ -13,7 +13,6 @@
 #handoff .decision-pin{stroke:currentColor;stroke-width:1.15;fill:none}
 #handoff .action{font-size:13px;fill:currentColor;font-weight:650}
 #handoff .order{font-size:12px;fill:var(--label-2)}
-#handoff .readout-key span{color:var(--label-2)}
 #handoff .playback output{display:none}
 @media(max-width:640px){
   #handoff rect[data-stage]{stroke-width:.7}

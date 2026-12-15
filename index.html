@@ -9,12 +9,12 @@
   <link rel="stylesheet" href="assets/site.css">
   <link rel="stylesheet" href="assets/continuous.css?v=90e9a93e66">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
-  <script defer src="assets/figures.js?v=82f51d759d"></script>
+  <script defer src="assets/figures.js?v=79d17c5f96"></script>
   <script defer src="assets/results.js?v=a937da2cb3"></script>
-  <link rel="stylesheet" href="assets/bottlenecks.css?v=ba57c19f90">
+  <link rel="stylesheet" href="assets/bottlenecks.css?v=2fc44a1d88">
   <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=c19195e4d5"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=fda08ba0d8">
+  <script defer src="assets/bottlenecks.js?v=077a70a1a1"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=1bf77ced0d">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -43,8 +43,8 @@
     <p>A looped model can start the next block before it finishes the current one. <a href="https://arxiv.org/abs/2610.21594">LoopAhead</a> uses early features to draft ahead and later predictions to guide the search. <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a> can keep an alternative when two passes disagree. Both exploit the fact that different passes use the same weights.</p>
     <p>That makes it possible to run the second pass of one block and the first pass of another in a single batch. But when is that batch ready?</p>
     <h3><span class="num">01</span> The next pass waits for a new block</h3>
-    <p>On our target, six layers prepare the inputs to a twelve-layer core. After each pass in this schedule, six more layers (the coda) and the vocabulary head turn the current states into predictions.</p>
-    <p>Follow the three positions of block X on a single GPU. Its first pass finishes at time 3. To bring Y into the next batch, we first read out X, draft Y and run Y through the prelude. X can start its second pass at time 6. The same thing happens again when Z joins.</p>
+    <p>On our target, <b>Pre-Loop</b> prepares the inputs in six layers. <b>Loop 1</b>, <b>Loop 2</b> and <b>Loop 3</b> reuse the same twelve core layers. After each loop in this schedule, <b>Post-Loop</b> runs six more layers and the vocabulary head to make a prediction.</p>
+    <p>Follow the three positions of block X on a single GPU. X finishes Loop 1 at time 3. To bring Y into the next batch, we first read out X, draft Y and run Y through Pre-Loop. X can start Loop 2 at time 6. The same thing happens again when Z joins.</p>
   </div>
   <figure class="study" id="pass-wait">
     <div class="instrument">
@@ -59,7 +59,7 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>X takes 8 time units alone and 14 in this batch.</b> Start after X is drafted. A prelude takes one unit, a core pass two, a coda and head together one, and a draft one. The two extra readouts and the preparation of Y and Z cost six units. The stripes mark time that a block waits while the GPU works on another block.</figcaption>
+    <figcaption><b>X takes 8 time units alone and 14 in this batch.</b> Start after X is drafted. Pre-Loop, Post-Loop and drafting each take one time unit. Each loop takes two. The two extra readouts and the preparation of Y and Z cost six units. The stripes mark time that a block waits while the GPU works on another block.</figcaption>
   </figure>
   <div class="copy">
     <p>Those six units buy something. By the time X commits, Y has finished two passes and Z has finished one. Once the pipeline fills, a block can finish at every step. To see whether we come out ahead, we need to count <em>everything</em> committed while the pipeline runs.</p>
@@ -129,8 +129,8 @@
 <section id="switch" class="wide">
   <div class="copy">
     <h2>Who takes the next block?</h2>
-    <p>GPU A is finishing X. GPU B has already drafted Y and run its first pass. Should B hand Y to A or keep going?</p>
-    <p><b>ContinuousLoop makes that call at the end of pass 1.</b> If A has finished verifying X, A takes Y for pass 2 and B keeps drafting. If A is still verifying X, B starts pass 2 of Y right away. Once A finishes X, it reviews Y and drafts Z. The GPUs have switched roles.</p>
+    <p>GPU A is finishing X. GPU B has already drafted Y and finished Loop 1. Should B hand Y to A or keep going?</p>
+    <p><b>ContinuousLoop makes that call at the end of Loop 1.</b> If A has finished Final-verify on X, A takes Y for Loop 2 and B keeps drafting. If A is still verifying X, B starts Loop 2 of Y right away. Once A finishes X, it runs Pre-verify on Y and drafts Z. The GPUs have switched roles.</p>
   </div>
   <figure id="handoff" class="study">
     <div class="instrument">
@@ -144,11 +144,11 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Who runs pass 2?</b> Each pair of dashed lines compares the new block’s first core pass (L1) with the previous block’s final check (dark orange). Light orange marks the early review. Gray marks handoffs and readback. Stripes show waiting.</figcaption>
+    <figcaption><b>Who runs Loop 2?</b> The dashed lines compare Loop 1 of the new block with Final-verify of the previous block. Both orange stages run Post-Loop. Pre-verify (light orange) predicts where to draft next. Final-verify (dark orange) determines what to commit. Gray marks handoffs and readback. Stripes show waiting.</figcaption>
   </figure>
   <div class="copy">
-    <p><b>Which requests reach pass 3?</b> On a switch, the new verifier runs pass 2 for the whole batch. For each request, the final check must match the review on both the accepted length and the next token. If the review predicted <b>A B K</b> and the final check gives <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>
-    <p>Keeping the same verifier lets us filter misses before pass 2. Switching lets us overlap pass 2 with the previous block’s final readout, at the cost of an extra pass on misses.</p>
+    <p><b>Which requests reach Loop 3?</b> On a switch, the new verifier runs Loop 2 for the whole batch. For each request, Pre-verify and Final-verify must agree on both the accepted length and the next token. If Pre-verify predicted <b>A B K</b> and Final-verify gives <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>
+    <p>Keeping the same verifier lets us filter misses before Loop 2. Switching lets us overlap Loop 2 with Final-verify of the previous block, at the cost of an extra loop on misses.</p>
     <p>The handoff also has a memory cost. Passes share weights, but each pass has its own attention and convolution history. We keep both GPUs up to date as blocks advance. Speculative updates stay separate until the previous block’s final check confirms the prefix.</p>
   </div>
 </section>

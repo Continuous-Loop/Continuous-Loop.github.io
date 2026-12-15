@@ -1,15 +1,22 @@
 /* Shared drawing units for the two dual-GPU schedules. */
 const dualGpuStageWidths=Object.freeze({draft:17,pre:20,pass:45,readout:24});
 
+// Shared labels for the single-GPU and two-GPU timelines.
+const loopStageNames=Object.freeze({
+  pre:'Pre-Loop',core1:'Loop 1',core2:'Loop 2',core3:'Loop 3',tail:'Post-Loop'
+});
+
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
   const parts = {
-    d:['Draft','--draft','light'], p:['Pre','--pre','light'], one:['P1','--core','light'],
-    two:['P2','--core','light'], three:['P3','--core','light'],
-    c:['C+H','--read','dark'], w:['Wait','','waiting']
+    d:['Draft','--draft','light'], p:['Pre','--pre','light',loopStageNames.pre],
+    one:[loopStageNames.core1,'--pass1','light'],
+    two:[loopStageNames.core2,'--pass2','light'],
+    three:[loopStageNames.core3,'--pass3','light'],
+    c:['Post','--read','dark',loopStageNames.tail], w:['Wait','','waiting']
   };
-  const legend = [['--draft','Draft'],['--pre','Prelude'],['--core','Core pass 1 / 2 / 3'],['--read','Coda+head/review'],['','Wait']];
+  const legend = Object.values(parts).map(([label,ink,,name=label])=>[ink,name]);
   const {draft:proposal,pre,pass,readout}=dualGpuStageWidths;
   const verify = [['two',pass],['three',pass],['c',readout]];
   const review = [['c',readout]];
@@ -75,10 +82,10 @@ const dualGpuStageWidths=Object.freeze({draft:17,pre:20,pass:45,readout:24});
     const place=(l,x,y,w,h)=>{
       for(const p of l.blocks){
         const s=at(p.start),sz=at(p.end)-s, pad=mobile?.68:1.1;
-        const [label,color,ink]=parts[p.kind];
+        const [label,color,ink,stageName=label]=parts[p.kind];
         const fill=color?'var('+color+')':'url(#wait-'+id+')';
         const middle=s+sz/2;
-        const tooltip=(p.note?p.note+' · ':'')+({d:'Draft',p:'Prelude',one:'Core pass 1',two:'Core pass 2',three:'Core pass 3',c:'Coda+head/review',w:'Wait'}[p.kind]);
+        const tooltip=(p.note?p.note+' · ':'')+stageName;
         out+='<g class="block" data-kind="'+p.kind+'" data-s="'+p.start+'" data-e="'+p.end+'"><title>'+tooltip+'</title>';
         out+=mobile?rect(x,s+pad,w,sz-2*pad,fill,3):rect(s+pad,y,sz-2*pad,h,fill);
         const show=p.kind==='w'?sz>37:true;
@@ -113,7 +120,7 @@ const dualGpuStageWidths=Object.freeze({draft:17,pre:20,pass:45,readout:24});
       tracks.forEach((track,i)=>{
         const y=51+i*164;
         out+=text(0,y-32,track.title,'lane-title','start');
-        if(tracks.length===1)out+=text(W-6,19,track.swap?'B finishes pass 1 first':'A finishes X first','minor','end');
+        if(tracks.length===1)out+=text(W-6,19,track.swap?'B finishes Loop 1 first':'A finishes X first','minor','end');
         if(tracks.length===2&&i===0)out+=text(W-6,19,'Relative time  →','minor','end');
         [track.a,track.b].forEach((l,j)=>{
           const top=y+j*(tracks.length===1?66:44);
