@@ -11,46 +11,46 @@
   const common=shared(widths);
   const num=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   let width='16';
-  const avg=(c,i)=>mean(common.map(j=>values[c][i][j][0]));
-  const gain=(c,i,k)=>((avg(c,i)/avg(c,k)-1)*100).toFixed(1);
+  const totalTPS=(c,i)=>mean(common.map(j=>values[c][i][j][1]));
+  const gain=(c,i,k)=>((totalTPS(c,i)/totalTPS(c,k)-1)*100).toFixed(1);
   const series=[
     [4,'Lockstep','#909096','4 5'],
     [5,'Async · fixed roles','#8b48ad',''],
     [6,'+ Switching','#178f81',''],
     [7,'+ Pruning','var(--brand)','']
   ];
-  const ratios=series.map(([i])=>widths.map(c=>avg(c,i)/avg(c,1)));
+  const rates=series.map(([i])=>widths.map(c=>totalTPS(c,i)));
   const completed=Object.values(values).flat(2).filter(Boolean).length;
   const max=widths.length*names.length*methods.length;
-  el('finding').innerHTML='At 16 requests, lockstep delivers '+num(avg('16',4))+' tokens/s. Async brings that to '+num(avg('16',5))+' and conditional switching to '+num(avg('16',6))+'. With pruning we reach <b>'+num(avg('16',7))+' tokens/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two plain DFlash2 replicas on the same '+common.length+' benchmarks.';
+  el('finding').innerHTML='At 16 concurrent requests, total throughput rises from '+num(totalTPS('16',4))+' tok/s with lockstep to '+num(totalTPS('16',5))+' with async and '+num(totalTPS('16',6))+' with conditional switching. With pruning we reach <b>'+num(totalTPS('16',7))+' tok/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two plain DFlash2 replicas on the same '+common.length+' benchmarks.';
   el('workloads').textContent=names.map((v,i)=>v+' ('+counts[i].toLocaleString('en-US')+')').join(' · ')+'.';
   el('plot-key').innerHTML=series.map(([,label,color,dash])=>'<span><i style="'+(dash?'border-top:2px dashed '+color:'background:'+color)+'"></i>'+label+'</span>').join('');
-  el('plot-caption').innerHTML='<b>Decode speed relative to plain DFlash2.</b> For a like-for-like comparison, every point uses the same '+common.length+' benchmarks. Each point divides two equally weighted means over '+common.map(i=>names[i]).join(', ')+'. DFlash2 uses one GPU at concurrency 1 and two from concurrency 2 onward. Select a request count to see its table.';
+  el('plot-caption').innerHTML='<b>Total throughput in tokens per second.</b> Timing starts at the first prefill and ends when the last request finishes. Each point gives equal weight to '+common.map(i=>names[i]).join(', ')+'. Select a request count to see the table below.';
   function chart(){
     const parent=el('plot');
-    const W=Math.max(280,parent.clientWidth),H=W<520?270:314,left=46,right=23,top=45,bottom=H-40;
-    const lo=Math.floor((Math.min(1,...ratios.flat())-.024)*10),hi=Math.ceil((Math.max(1,...ratios.flat())+.025)*10);
+    const W=Math.max(280,parent.clientWidth),H=W<520?270:314,left=49,right=23,top=45,bottom=H-40;
+    const step=200,hi=step*Math.ceil(Math.max(...rates.flat())/step);
     const delta=(W-left-right)/(widths.length-1);
-    const x=j=>left+delta*j,y=r=>top+(hi-r*10)*(bottom-top)/(hi-lo);
+    const x=j=>left+delta*j,y=r=>bottom-r*(bottom-top)/hi;
     const label=(x,y,v,cls='tick',anchor='middle')=>'<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+v+'</text>';
-    let svg=label(1,17,'Speedup vs. DFlash2','plot-name','start')+label(W-1,17,W<500?'Requests →':'Concurrent requests →','tick','end');
+    let svg=label(1,17,'Total throughput · tok/s','plot-name','start')+label(W-1,17,W<500?'Requests →':'Concurrent requests →','tick','end');
     svg+='<rect x="'+(x(widths.indexOf(width))-16)+'" y="'+(top-12)+'" width="32" height="'+(bottom-top+22)+'" rx="6" fill="var(--brand-tint)"/>';
-    for(let tick=lo;tick<=hi;tick++){
-      const Y=y(tick/10);
-      svg+=label(left-12,Y+4,(tick/10).toFixed(1)+'×','tick','end')+
-        '<path d="M'+left+' '+Y+'H'+(W-right+8)+'" stroke="'+(tick===10?'var(--label-2)':'var(--separator)')+'" stroke-opacity="'+(tick===10?1:.52)+'" '+(tick===10?'stroke-dasharray="4 3"':'')+'/>';
+    for(let tick=0;tick<=hi;tick+=step){
+      const Y=y(tick);
+      svg+=label(left-12,Y+4,tick.toLocaleString('en-US'),'tick','end')+
+        '<path d="M'+left+' '+Y+'H'+(W-right+8)+'" stroke="var(--separator)" stroke-opacity="'+(tick===0?1:.52)+'"/>';
     }
     for(const [k,[,,color,dash]] of series.entries()){
-      const pts=ratios[k].map((r,j)=>x(j)+','+y(r)).join(' ');
+      const pts=rates[k].map((r,j)=>x(j)+','+y(r)).join(' ');
       svg+='<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="'+(k===3?3:2.25)+'" stroke-linejoin="round" stroke-dasharray="'+(dash||'none')+'"/>';
-      svg+=ratios[k].map((r,j)=>'<circle cx="'+x(j)+'" cy="'+y(r)+'" fill="'+color+'" stroke="var(--bg)" stroke-width="1.5" r="4.6"/>').join('');
+      svg+=rates[k].map((r,j)=>'<circle cx="'+x(j)+'" cy="'+y(r)+'" fill="'+color+'" stroke="var(--bg)" stroke-width="1.5" r="4.6"/>').join('');
     }
     widths.forEach((c,j)=>{
-      const tooltip=c+' request'+(c==='1'?'':'s')+' · '+series.map(([,name],k)=>name+' '+ratios[k][j].toFixed(3)+'×').join(' · ');
+      const tooltip=c+' concurrent request'+(c==='1'?'':'s')+' · Total tok/s\n'+series.map(([i],k)=>methods[i]+'  '+num(rates[k][j])).join('\n');
       svg+=label(x(j),H-13,c,c===width?'tick selected':'tick')+
         '<rect class="pointhit" data-c="'+c+'" x="'+(x(j)-delta/2)+'" y="'+(top-11)+'" width="'+delta+'" height="'+(H-top+10)+'" fill="transparent"><title>'+tooltip+'</title></rect>';
     });
-    parent.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Relative throughput at 1, 2, 4, 8 and 16 concurrent requests">'+svg+'</svg>';
+    parent.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Total throughput in tokens per second at 1, 2, 4, 8 and 16 concurrent requests">'+svg+'</svg>';
     parent.querySelectorAll('[data-c]').forEach(node=>node.onclick=()=>select(node.dataset.c));
   }
   function matrix(){
