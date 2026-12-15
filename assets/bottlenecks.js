@@ -232,30 +232,34 @@
     let firstEnd=add(0,'X','first',10,'pre','core1');
     let parent='X',verifier=0,afterKeep=false;
     // Y's verdict arrives before the new P1. Its receiver runs after the wait.
-    for(const [child,finish] of [['Y',exchange],['Z',readback],['U',exchange],['V',exchange]]){
+    for(const [child,finish] of [['Y',exchange],['Z',readback],['U',exchange]]){
       const producer=1-verifier;
       // Consecutive local passes run directly. Only a remote P1 needs a receive.
       const p2Start=afterKeep?available:firstEnd;
       const p2End=add(verifier,parent,'second',p2Start,
-        ...(afterKeep?[other(2,'Receive P1')]:[]),'core2');
+        ...(afterKeep?[other(2,'Receive first-pass state')]:[]),'core2');
       if(p2End<available)add(verifier,parent,'wait',p2End,['wait',available-p2End,'Parent verdict']);
-      const verdict=add(verifier,parent,'final',Math.max(p2End,available),'core3','tail',finish);
+      // Compare the two compute edges. The following transfer still takes time.
+      const verifyEnd=add(verifier,parent,'final',Math.max(p2End,available),'core3','tail');
+      const ready=add(verifier,parent,'handoff',verifyEnd,finish);
       // The reviewer needs both the actual P1 output and the parent verdict.
       const reviewStart=Math.max(firstEnd,available);
       const draftStart=add(producer,parent,'review',reviewStart,
         ...(afterKeep?[other(8,'Update the retained state')]:[]),'tail');
       const first=add(producer,child,'draft',draftStart,'draft','pre','core1');
-      const swap=first<verdict;
-      if(verdict<first)add(verifier,child,'wait',verdict,['wait',first-verdict,'Wait for P1 of '+child]);
+      const swap=first<verifyEnd;
+      if(ready<first)add(verifier,child,'wait',ready,['wait',first-ready,'Wait for the first pass of '+child]);
       if(swap)verifier=producer;
-      turns.push({parent,child,first,verdict,swap,verifier:verifier?'B':'A'});
+      turns.push({parent,child,first,verifyEnd,swap,verifier:verifier?'B':'A'});
       afterKeep=!swap;
       firstEnd=first;
-      available=Math.max(first,verdict);
+      available=Math.max(first,ready);
       parent=child;
     }
-    if(firstEnd<available)add(verifier,parent,'second',firstEnd,'core2');
-    return {end:available,rows,turns};
+    // Cut both lanes at the end of U's review, partway through U's second pass.
+    add(verifier,parent,'second',firstEnd,'core2');
+    const end=add(1-verifier,parent,'review',available,'tail');
+    return {end,rows,turns};
   }
   function roleTimeline(el,W){
     const panel=el.closest('figure');
@@ -287,30 +291,28 @@
           const color=shallow?'var(--review)':fill(k,'handoff');
           const bar=rect(left,y,width,h,color,tip,k==='other'||k==='wait'?0:Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+(job==='previous'?'':id)+'" data-job="'+job+'" ');
-          if(k==='other'||k==='wait'||to>end)continue;
-          work+=txt(left+width/2,y+h/2,id,'block-id'+(k==='tail'?' on-orange':''),'middle');
+          if(k==='other'||k==='wait')continue;
+          work+=txt((left+Math.min(R,x(to)))/2,y+h/2,id,'block-id'+(k==='tail'?' on-orange':''),'middle');
         }
       }
     }
     const stops=[],steps=[[0,0,'Two blocks in flight.','A starts pass 2 of X. B reviews X before drafting Y.']];
     const revealDelay=430;
-    const guide=(at,kind,gpu,until=end+1)=>
-      '<g class="boundary '+kind+'" data-at="'+(at-origin)+'" data-until="'+(until-origin)+'">'+
+    const guide=(at,kind,gpu)=>
+      '<g class="boundary '+kind+'" data-at="'+(at-origin)+'">'+
       line(x(at),top-7,x(at),bottom+9,'guide')+
       '<circle cx="'+x(at)+'" cy="'+(top+h+(gpu?gap-5:5))+'" r="'+(narrow?1.9:2.5)+'" fill="var(--label)"/></g>';
     const labels=[];
-    for(const [i,{parent,child,first,verdict,swap,verifier}] of turns.entries()){
+    for(const [i,{parent,child,first,verifyEnd,swap,verifier}] of turns.entries()){
       const review=rows.find(r=>r.id===parent&&r.job==='review');
       const drafter=review.gpu?'B':'A',checker=review.gpu?'A':'B';
-      const early=Math.min(first,verdict),late=Math.max(first,verdict);
+      const early=Math.min(first,verifyEnd),late=Math.max(first,verifyEnd);
       const action=swap?'Switch P2 to '+verifier:'Keep P2 on '+verifier;
-      const order=swap?'P1 first':'Verify first';
+      const order=swap?'L1 first':'Verify first';
       labels.push(child+'. '+order+'. '+action+'.');
-      // Review unlocks drafting. Only P1 and the parent's completed verification
-      // determine the destination of P2. Readback is part of verification.
+      // Review keeps its pause. Only L1 and the final readout get guides.
       stops.push({at:review.end-origin,ms:550},{at:early-origin,ms:750},{at:late-origin,ms:1700});
-      overlay+=guide(review.end,'review-edge',review.gpu,early)+
-        guide(first,'pass-edge',review.gpu)+guide(verdict,'verify-edge',1-review.gpu);
+      overlay+=guide(first,'pass-edge',review.gpu)+guide(verifyEnd,'verify-edge',1-review.gpu);
       const center=(x(early)+x(late))/2;
       const half=narrow?(tiny?26:32):51;
       const labelX=Math.min(center,R-half-(turns.length-1-i)*(2*half+(tiny?3:6)));
@@ -331,18 +333,22 @@
                checker+' takes '+child+' for pass 2. '+drafter+' keeps drafting.']
       );
     }
+    steps.push([duration,0,'Review of U complete.','A runs pass 2 of U while B finishes its review.']);
     // Show only the leading edge of the last P2 without shrinking the pass.
     ground+='<defs><clipPath id="handoff-window"><rect x="'+L+'" y="'+top+'" width="'+(R-L)+'" height="'+(bottom-top)+'"/></clipPath></defs>';
     work='<g clip-path="url(#handoff-window)">'+work+'</g>';
     const view=paint(el,W,decisionY+(narrow?40:31),L,R,duration,ground,work,[[top-7,bottom+9]],
       'ContinuousLoop. A starts pass 2 of X while B prepares to review X. '+labels.join(' '),overlay);
+    const cursorLine=el.querySelector('[data-cursor] .now');
     const guides=el.querySelectorAll('.boundary'),markers=el.querySelectorAll('.handoff-mark');
     const note=panel.querySelector('.readout');
     let prev;
     return {...view,stops,unit:'units',label:()=>prev[2],update(t,held=Infinity){
       view.update(t);
+      // Leave only the playhead triangle at a pause or at the end of the crop.
+      cursorLine.classList.toggle('pending',t===duration||stops.some(stop=>stop.at===t));
       for(const edge of guides){
-        edge.classList.toggle('pending',t<+edge.dataset.at||t>=+edge.dataset.until);
+        edge.classList.toggle('pending',t<+edge.dataset.at);
       }
       for(const marker of markers){
         const at=+marker.dataset.at;

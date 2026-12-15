@@ -13,8 +13,8 @@
   <script defer src="assets/results.js?v=a937da2cb3"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=ba57c19f90">
   <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=4df1402bf0"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=9f1fdd7d26">
+  <script defer src="assets/bottlenecks.js?v=c19195e4d5"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=fda08ba0d8">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -144,7 +144,7 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Who runs pass 2?</b> Light orange marks the review that starts the next draft. The two dashed lines compare the new block’s first pass with the previous block’s final check, including readback. Gray marks handoffs and readback. Stripes show waiting.</figcaption>
+    <figcaption><b>Who runs pass 2?</b> Each pair of dashed lines compares the new block’s first core pass (L1) with the previous block’s final check (dark orange). Light orange marks the early review. Gray marks handoffs and readback. Stripes show waiting.</figcaption>
   </figure>
   <div class="copy">
     <p><b>Which requests reach pass 3?</b> On a switch, the new verifier runs pass 2 for the whole batch. For each request, the final check must match the review on both the accepted length and the next token. If the review predicted <b>A B K</b> and the final check gives <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>

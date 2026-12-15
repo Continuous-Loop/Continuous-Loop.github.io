@@ -10,7 +10,6 @@
 #handoff .handoff-mark.keep{color:var(--label)}
 #handoff .pending{visibility:hidden}
 #handoff .guide{stroke:var(--label);stroke-width:1.25;stroke-dasharray:3 3}
-#handoff .review-edge .guide{stroke:var(--label-2)}
 #handoff .decision-pin{stroke:currentColor;stroke-width:1.15;fill:none}
 #handoff .action{font-size:13px;fill:currentColor;font-weight:650}
 #handoff .order{font-size:12px;fill:var(--label-2)}
