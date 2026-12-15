@@ -226,78 +226,102 @@
       '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Waiting</span>';
   }
 
-  // X is the current block on each request. Each view ends when request 1
-  // finishes X, even if the verifier could immediately take another batch.
+  // Four lanes in each schedule, ordered A/R1, A/R2, B/R1, B/R2.
+  // A missing row waits for the next handoff while its peer can keep running.
   const scenarios=['Both hit','One miss','Both miss'];
   function batchSchedule(misses,lockstep){
     const {draft,pre,pass,readout}=dualGpuStageWidths;
     const widths={draft,pre,core1:pass,core2:pass,core3:pass,review:readout,tail:readout,ship:5,write:4};
-    const stages=[],cursor=[0,0,0],requests=[1,2];
-    const subscript=['','₁','₂'];
-    const partial=misses===1&&!lockstep;
-    const batch=partial?[1]:requests;
-    function run(lane,letter,...kinds){
-      const block=letter&&(lane?[lane]:batch).map(r=>letter+subscript[r]).join(' + ');
+    const stages=[],cursor=[0,0,0,0],requests=[0,1];
+    const A=[0,1],B=[2,3];
+    function run(lane,block,...kinds){
       for(const kind of kinds){
         const from=cursor[lane],to=from+widths[kind];
         stages.push({lane,block,kind,from,to});
         cursor[lane]=to;
       }
     }
-    function wait(lane,to,reason){
-      if(cursor[lane]<to)stages.push({lane,block:'',kind:'wait',from:cursor[lane],to,reason});
-      cursor[lane]=Math.max(cursor[lane],to);
+    function wait(lane,to,reason,label=''){
+      if(cursor[lane]>=to)return;
+      stages.push({lane,block:'',kind:'wait',from:cursor[lane],to,reason,label});
+      cursor[lane]=to;
     }
-    const write=()=>requests.forEach(r=>run(r,'','write'));
-    const prepare=(r,block)=>run(r,block,'draft','pre','core1');
+    const write=()=>B.forEach(lane=>run(lane,'','write'));
+    const prepare=(r,block)=>run(B[r],block,'draft','pre','core1');
+    const partial=misses===1&&!lockstep;
     const recoverFirst=misses>0&&!partial;
     if(recoverFirst){
       write();
-      if(misses===2)prepare(1,'X');
-      prepare(2,'X');
-      wait(1,cursor[2],'X₁ is ready');
-      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for B to rebuild X₂');
+      if(misses===2)prepare(0,'X₁');
+      prepare(1,'X₂');
+      wait(B[0],cursor[B[1]],'X₁ is ready and waits for X₂','X₁ ready');
+      for(const lane of A){
+        const label=misses===2?'Waiting for both':'Waiting for X₂';
+        wait(lane,cursor[B[1]],label,label);
+      }
     }
-    const handoff=cursor[0];
-    run(0,'X','ship','core2','core3','tail');
-    for(const r of batch)run(r,'X','ship');
-    if(partial)wait(2,cursor[1],'B hands off X₁');
-    if(!(lockstep&&recoverFirst))write();
-    for(const r of batch)run(r,'X','review');
-    if(partial)wait(2,cursor[1],'B checks X₁ before batching both drafts');
-    const draftAt=cursor[1];
-    prepare(1,'Y');
-    prepare(2,partial?'X':'Y');
-    const end=cursor[0];
-    for(const r of requests)wait(r,end,'Waiting for A to finish verification');
-    return {stages,handoff,draftAt,end,partial};
+
+    // Only ready rows take part in A's verification and B's Pre-verify.
+    // Both rows then share B's draft, Pre-Loop and Loop 1, including rebuilds.
+    function advance(current,next,writeBack){
+      const handoff=cursor[A[0]];
+      for(const r of requests){
+        if(!current[r])continue;
+        run(A[r],current[r],'ship','core2','core3','tail');
+        run(B[r],current[r],'ship');
+      }
+      const commit=cursor[A[0]];
+      if(!current[1]){
+        wait(A[1],commit,'X₂ can join A at the next handoff','Waiting for next batch');
+        wait(B[1],cursor[B[0]],'B hands off X₁');
+      }
+      if(writeBack)write();
+      for(const r of requests){
+        if(current[r])run(B[r],current[r],'review');
+        else wait(B[r],cursor[B[0]],'B checks X₁ before batching both drafts');
+      }
+      const draftAt=cursor[B[0]];
+      for(const r of requests){
+        prepare(r,next[r]);
+        wait(B[r],commit,'Waiting for A to finish verification');
+      }
+      return {handoff,commit,draftAt,draftEnd:draftAt+draft};
+    }
+    const next=['Y₁',partial?'X₂':'Y₂'];
+    const first=advance(['X₁',partial?null:'X₂'],next,!(lockstep&&recoverFirst));
+    // The same time window in all three examples, through a lockstep recovery
+    // and verification. Subsequent predictions hit, so Y₁ can run with X₂.
+    const end=widths.write+draft+pre+pass+widths.ship+2*pass+readout;
+    const second=first.commit<end ? advance(next,['Z₁',partial?'Y₂':'Z₂'],true) : null;
+    return {stages,first,second,end};
   }
 
   function batchTimeline(el,W,scenario){
     const misses=scenarios.indexOf(scenario);
     const lock=batchSchedule(misses,true),async=batchSchedule(misses,false);
     const end=lock.end,narrow=W<560,tiny=W<355;
-    const L=tiny?57:narrow?70:87,R=W-4,x=t=>L+(R-L)*t/end;
-    const h=narrow?30:34,pitch=3*h+70;
+    const L=tiny?58:narrow?70:87,R=W-4,x=t=>L+(R-L)*t/end;
+    const h=narrow?23:27,pitch=4*h+82;
     const ranges=[],notes=[],stops=[];
     let base='',work='',overlay='';
     dualGpuLegend(el);
     const phases={...names,review:preVerify,tail:finalVerify,ship:'Handoff',write:'Write back context'};
     for(const [i,schedule] of [lock,async].entries()){
-      const {stages,partial}=schedule,top=i*pitch,title=i?'Async':'Lockstep';
-      const edge=x(schedule.end),group=partial?'R1':'R1 + R2';
-      const y=[top+34,top+34+h+8,top+34+2*h+10],bottom=y[2]+h;
-      base+=txt(0,top+16,title,'series-name');
-      base+=txt(0,y[0]+h/2+4,'GPU A','strong');
-      base+=txt(0,(y[1]+y[2]+h)/2+4,'GPU B','strong');
-      for(const r of [1,2])base+=txt(L-5,y[r]+h/2+4,'R'+r,'axis','end');
-      for(const yy of y)base+=track(L,yy,edge-L,h);
-      if(i===0)base+=line(0,bottom+11,W,bottom+11,'hair');
-      ranges.push([y[0]-5,bottom+3]);
-      for(const {lane,kind,from,to,block,reason} of stages){
-        const left=x(from),width=x(to)-left;
+      const {stages,first}=schedule,top=i*pitch,title=i?'Async':'Lockstep';
+      const edge=x(first.commit);
+      const y=[0,1,2,3].map(lane=>top+38+lane*(h+2)+(lane>=2?7:0)),bottom=y[3]+h;
+      base+=txt(0,top+17,title,'series-name');
+      for(const [lane,yy] of y.entries()){
+        if(lane%2===0)base+=txt(0,yy+h+5,lane===0?'GPU A':'GPU B','strong');
+        base+=txt(L-5,yy+h/2+4,lane%2?'R2':'R1','axis','end')+track(L,yy,R-L,h);
+      }
+      if(i===0)base+=line(0,bottom+12,W,bottom+12,'hair');
+      ranges.push([y[0]-4,bottom+2]);
+      for(const {lane,kind,from,to,block,reason,label} of stages){
+        if(from>=end)continue;
+        const left=x(from),width=x(Math.min(to,end))-left;
         const k=kind==='ship'||kind==='write'?'other':kind;
-        const device=lane?'GPU B · Request '+lane:'GPU A · '+group;
+        const device=(lane<2?'GPU A':'GPU B')+' · Request '+(lane%2+1);
         const activity=kind==='draft'&&block.startsWith('X')?'Rebuild':phases[kind];
         const tip=title+' · '+device+' · '+(block?block+' · ':'')+(reason||activity);
         const color=k==='review'?'var(--review)':fill(k,'batch-policy');
@@ -305,62 +329,52 @@
           .replace('<rect ','<rect data-stage="'+kind+'" data-lane="'+lane+'" data-block="'+block+'" ');
         const mid=left+width/2,cy=y[lane]+h/2;
         if(k==='wait'){
-          const label=lane===0?(misses===2?'Waiting for both':'Waiting for X₂'):lane===1?'X₁ ready':'';
-          if(label&&width>label.length*(narrow?5:6.5)+4)work+=txt(mid,cy,label,'wait-id','middle');
+          if(label&&width>label.length*(narrow?5:6.5)+2)work+=txt(mid,cy,label,'wait-id','middle');
         }else if(k!=='other'&&block){
-          const cls='block-id'+(k==='tail'||k==='review'?' on-orange':'');
-          if(block.includes(' + ')&&width<(narrow?44:57)){
-            const [a,b]=block.split(' + ');
-            work+=txt(mid,cy-6,a,cls,'middle')+txt(mid,cy+6,b,cls,'middle');
-          }else{
-            work+=txt(mid,cy,block,cls,'middle');
-          }
+          work+=txt(mid,cy,block,'block-id'+(k==='tail'||k==='review'?' on-orange':''),'middle');
         }
       }
-      overlay+='<g class="verified" data-at="'+schedule.end+'">'+
-        txt(edge-6,top+16,'X₁ commits','bold-number','end')+
+      overlay+='<g class="verified" data-at="'+first.commit+'">'+
+        txt(edge-6,top+17,'X₁ commits','bold-number','end')+
         line(edge,top+10,edge,bottom,'finish-edge')+'</g>';
-      if(partial){
-        // Put the difference directly between the two completion edges.
-        // The blue area is an annotation, never a GPU wait or another batch.
-        const w=R-edge,mid=edge+w/2,cy=(bottom+y[0])/2,small=w<212;
-        const a=edge+Math.min(18,w*.11),b=R-(a-edge);
-        overlay+='<g class="lead" data-at="'+schedule.end+'">'+
-          rect(edge+1,y[0],w-1,bottom-y[0],'var(--brand-tint)','',0)+
-          line(R,34+h,R,bottom,'finish-guide')+
+      if(i===1&&first.commit<lock.first.commit){
+        // Keep the lead above the lanes so it never hides the following batch.
+        const right=x(lock.first.commit),mid=(edge+right)/2,cy=top+25;
+        const a=edge+4,b=right-4;
+        overlay+='<g class="lead" data-at="'+first.commit+'">'+
+          line(right,38+h,right,bottom,'finish-guide')+
           '<path class="lead-arrow" d="M'+a+' '+cy+'H'+b+' M'+(a+5)+' '+(cy-4)+'l-5 4 5 4 M'+(b-5)+' '+(cy-4)+'l5 4 -5 4"/>'+
-          (small?txt(mid,cy-27,'One rebuild','lead-title','middle')+txt(mid,cy-12,'earlier','lead-title','middle'):
-            txt(mid,cy-13,'One rebuild earlier','lead-title','middle'))+
-          txt(mid,cy+22,small?'On to Y₁':'Request 1 can move on to Y₁','axis','middle')+'</g>';
+          txt(mid,top+15,right-edge<143?'1 rebuild':'One rebuild earlier','lead-title','middle')+'</g>';
       }
     }
-    const axisY=2*pitch-5;
+    const axisY=2*pitch-9;
     base+=line(L,axisY,R-98,axisY,'hair')+txt(R,axisY+4,'Relative time →','axis','end');
     if(misses===1){
-      notes.push([0,'X₁ is ready.','Lockstep makes GPU A wait while B rebuilds X₂. Async lets A start verifying X₁ immediately.'],
-        [async.draftAt,'One batch on GPU B.','B drafts Y₁ and rebuilds X₂ in one batch while A verifies X₁.'],
-        [lock.handoff,'Lockstep hands off X₁ and X₂.','In async, A is already finishing X₁.'],
-        [async.end,'Async commits X₁.','At that instant, lockstep is still in Loop 2. Watch how long it takes to reach the same point.'],
-        [end,'Lockstep reaches the same point one rebuild later.','With async, GPU A verified X₁ while B rebuilt X₂.']);
-      for(const at of [async.draftAt,lock.handoff,async.end])stops.push({at,ms:at===async.end?2100:1000});
+      notes.push([0,'X₁ is ready.','Lockstep makes both rows on A wait. Async starts X₁ on A while request 2 waits for the next handoff.'],
+        [async.first.draftAt,'One batch on GPU B.','B drafts Y₁ and rebuilds X₂ together while A verifies X₁.'],
+        [lock.first.handoff,'Lockstep hands off X₁ and X₂.','In async, A is already finishing X₁.'],
+        [async.first.commit,'Async commits X₁.','The prediction for Y₁ holds. A can verify Y₁ alongside the rebuilt X₂ while B runs Pre-verify on both.'],
+        [async.second.draftAt,'B starts Z₁ and Y₂ together.','Request 1 is now one block ahead of request 2. In lockstep, B is still preparing Y₁ and Y₂.'],
+        [end,'Lockstep commits X₁.','By now, async has drafted Z₁ and started its first loop. A is already running Loop 3 on Y₁ and X₂.']);
+      for(const at of [async.first.draftAt,lock.first.handoff,async.first.commit,async.second.draftEnd]){
+        stops.push({at,ms:at===async.first.commit?1800:1000});
+      }
     }else if(misses===2){
       notes.push([0,'Both requests need a rebuild.','B rebuilds X₁ and X₂ together. Neither schedule has work for A yet.'],
-        [lock.handoff,'Both rebuilds are ready.','A can now start Loop 2 for both requests.'],
+        [lock.first.handoff,'Both rebuilds are ready.','A can now start Loop 2 for both requests.'],
         [end,'Both finish together.','With no ready request, GPU A had to wait for the rebuild in both schedules.']);
     }else{
       notes.push([0,'Both requests are ready.','A verifies X₁ and X₂ while B uses their Loop 1 outputs to prepare Y₁ and Y₂.'],
-        [end,'Both finish together.','With no rebuild, the two schedules hand off X₁ and X₂ at the same time.']);
+        [lock.first.commit,'Both schedules commit X₁ and X₂ together.','A moves on to Y₁ and Y₂ while B prepares Z₁ and Z₂.']);
     }
-    const view=paint(el,W,pitch*2+4,L,R,end,base,work,ranges,
-      'Time until X₁ commits. '+notes.map(n=>n[2]).join(' '),overlay);
+    const view=paint(el,W,pitch*2,L,R,end,base,work,ranges,
+      'Lockstep and async, two requests on each GPU. '+notes.map(n=>n[2]).join(' '),overlay);
     const marks=el.querySelectorAll('[data-at]'),cursors=el.querySelector('[data-cursor]');
     const readout=el.closest('figure').querySelector('.readout');
     let last;
     return {...view,unit:'units',stops,label:()=>last[1],update(t){
       view.update(t);
-      // Each playhead stops at its own completion marker.
       cursors.setAttribute('visibility',t===end?'hidden':'visible');
-      cursors.classList.toggle('async-done',t>=async.end);
       marks.forEach(m=>m.setAttribute('visibility',t>=+m.dataset.at?'visible':'hidden'));
       const note=notes.findLast(([at])=>t>=at);
       if(note!==last){readout.innerHTML='<b>'+note[1]+'</b> '+note[2];last=note;}

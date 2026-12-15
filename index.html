@@ -13,8 +13,8 @@
   <script defer src="assets/results.js?v=3db178bd0f"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
-  <script defer src="assets/bottlenecks.js?v=41601d77e6"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=af62aa1b17">
+  <script defer src="assets/bottlenecks.js?v=b9a430dacf"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=1482c894ac">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -97,7 +97,7 @@
   <figure id="batch-policy" class="study">
     <div class="instrument">
       <div class="strip">
-        <h3>When does X₁ commit?</h3>
+        <h3>How far can each request get?</h3>
         <div class="segmented" role="group" aria-label="Pre-verify predictions for the previous block"></div>
       </div>
       <div class="lesson-canvas"></div>
@@ -110,10 +110,10 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Follow X₁.</b> Both timelines start together and each stops when GPU A finishes verifying X₁. R1 and R2 share GPU B. Aligned stages on B run in one batch. Stripes show waiting.</figcaption>
+    <figcaption><b>Follow X₁.</b> Both schedules run for the same time. Each GPU has one row per request. Aligned stages on the same GPU run in one batch. Stripes mean that request is waiting while the other can still run.</figcaption>
   </figure>
   <div class="copy">
-    <p>With one miss, async takes the rebuild off request 1’s critical path. Request 2 still needs the same work and can finish later. When both requests hit or both miss, they become ready together.</p>
+    <p>In the one-miss example, Final-verify of X₁ confirms the starting point of Y₁. GPU A can now verify Y₁ and the rebuilt X₂ together. GPU B drafts Z₁ alongside Y₂ before lockstep has even committed X₁. Request 2 still has to wait for its own verification.</p>
     <p id="async-round"></p>
     <p id="async-takeaway"></p>
   </div>
