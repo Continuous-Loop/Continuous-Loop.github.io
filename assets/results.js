@@ -131,15 +131,26 @@
   const text = (x,y,s,cls='',anchor='middle') =>
     '<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+s+'</text>';
   const axis = (x1,x2,y,cls='rule')=>'<line class="'+cls+'" x1="'+x1+'" x2="'+x2+'" y1="'+y+'" y2="'+y+'"/>';
+  // Center five half-unit intervals on the selected benchmark's extrema.
+  // Keep the same vertical scale per unit, expanding only if the data outgrow it.
+  function lineRange(groups) {
+    const values=groups.flatMap(group=>group.points.map(p=>p.y));
+    const low=Math.min(...values), high=Math.max(...values);
+    const span=Math.max(2.5,Math.ceil((high-low)*2)/2+.5);
+    const min=Math.round(low+high-span)/2;
+    return [min,min+span];
+  }
+
   function plotChart(plot,data,bars,previous) {
     const W=plot.clientWidth, small=W<555, tiny=W<365;
     const left=small?35:49, right=small?6:15;
     const top=16, bottom=top+(bars ? (small?225:283) : (small?270:330));
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
-    // Fixed scales keep bar heights and slopes comparable when switching views.
-    const min=bars?0:1, max=bars?3.5:4.5, tick=.5;
-    const y=v=>bottom-(bottom-top)*(v-min)/(max-min);
+    const tick=.5;
+    const [min,max]=bars?[0,3.5]:lineRange(groups);
+    const scale=(lo,hi)=>v=>bottom-(bottom-top)*(v-lo)/(hi-lo);
+    const y=scale(min,max);
     const span=W-left-right, band=span/groups.length;
     const compact=W<625;
     const first=compact?(tiny?7:14):36;
@@ -204,14 +215,15 @@
     const lines=[...plot.querySelectorAll('.curve')];
     const dots=[...plot.querySelectorAll('.point')];
     const svg=plot.firstChild;
+    const previousY=bars ? y : scale(...lineRange(previous.groups));
     const start=performance.now();
     function animate(now) {
       if(!svg.isConnected)return;
       const t=Math.min(1,Math.max(0,(now-start)/350));
       const progress=1-(1-t)**3;
       const height=(i,j)=>{
-        const prev=previous.groups[i].points[j].y;
-        return y(prev+(groups[i].points[j].y-prev)*progress);
+        const prev=previousY(previous.groups[i].points[j].y);
+        return prev+(y(groups[i].points[j].y)-prev)*progress;
       };
       if(bars){
         columns.forEach((col,k)=>{
