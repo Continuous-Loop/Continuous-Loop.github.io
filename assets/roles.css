@@ -1,28 +1,30 @@
 #switch .study{margin-block:30px 38px}
-/* Shared visual dividers consume no time in the schedule. */
+#handoff{--review:#ffd594}
+/* Every module has the same visual divider, with no extra time between passes. */
 #handoff rect[data-stage]{stroke:var(--bg);stroke-width:1.35}
 #handoff rect[data-stage]:hover{filter:brightness(.92)}
-@media(max-width:620px){#handoff rect[data-stage]{stroke-width:.6}}
-#handoff .slim{font-size:9px}
-#handoff .tight{font-size:10.5px}
-#handoff .ink,#handoff .inside,#handoff .handoff-mark{pointer-events:none}
+#handoff .block-id{fill:#fff;font-weight:650;font-size:13px;dominant-baseline:central}
+#handoff .block-id.on-orange{fill:#352000}
+#handoff .block-id,#handoff .handoff-mark,#handoff .boundary{pointer-events:none}
 #handoff .handoff-mark{color:var(--link)}
 #handoff .handoff-mark.keep{color:var(--label)}
-#handoff .handoff-mark.pending{visibility:hidden}
-#handoff .pass-transfer{fill:none;stroke:var(--label-2);stroke-width:1.4;pointer-events:none}
-#handoff .finish-span{fill:none;stroke:var(--link);stroke-width:1.6;pointer-events:none}
-#handoff .finish-span.keep{stroke:var(--label)}
-#handoff .decision-pin{stroke:currentColor;stroke-width:1.25;stroke-dasharray:2 3}
+#handoff .pending{visibility:hidden}
+#handoff .guide{stroke:var(--label);stroke-width:1.25;stroke-dasharray:3 3}
+#handoff .review-edge .guide{stroke:var(--label-2)}
+#handoff .decision-pin{stroke:currentColor;stroke-width:1.15;fill:none}
 #handoff .action{font-size:13px;fill:currentColor;font-weight:650}
 #handoff .order{font-size:12px;fill:var(--label-2)}
+#handoff .readout-key span{color:var(--label-2)}
 #handoff .playback output{display:none}
-@media(max-width:620px){
-  #handoff .action,#handoff .order{font-size:11px}
+@media(max-width:640px){
+  #handoff rect[data-stage]{stroke-width:.7}
+  #handoff .guide{stroke-width:1}
+  #handoff .block-id,#handoff .action,#handoff .order{font-size:11px}
 }
-@media(max-width:410px){
-  #handoff .action,#handoff .order{font-size:9px}
-  #handoff .tight{font-size:9px}
+@media(max-width:455px){
+  #handoff .block-id,#handoff .action,#handoff .order{font-size:10px}
+  #handoff .guide{stroke-width:.85}
 }
-@media(max-width:350px){
-  #handoff .action{font-size:8px}
+@media(max-width:365px){
+  #handoff .block-id,#handoff .action,#handoff .order{font-size:9px}
 }

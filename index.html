@@ -13,8 +13,8 @@
   <script defer src="assets/results.js?v=a937da2cb3"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=ba57c19f90">
   <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=bb2b21c37a"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=9eb1f77938">
+  <script defer src="assets/bottlenecks.js?v=4df1402bf0"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=9f1fdd7d26">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -130,7 +130,7 @@
   <div class="copy">
     <h2>Who takes the next block?</h2>
     <p>GPU A is finishing X. GPU B has already drafted Y and run its first pass. Should B hand Y to A or keep going?</p>
-    <p><b>ContinuousLoop makes that call at the end of pass 1.</b> If A’s verdict on X is ready, A takes Y and B keeps drafting. If the verdict is still pending, B starts pass 2 of Y right away. Once A finishes X, it reviews Y and drafts Z. The GPUs have switched roles.</p>
+    <p><b>ContinuousLoop makes that call at the end of pass 1.</b> If A has finished verifying X, A takes Y for pass 2 and B keeps drafting. If A is still verifying X, B starts pass 2 of Y right away. Once A finishes X, it reviews Y and drafts Z. The GPUs have switched roles.</p>
   </div>
   <figure id="handoff" class="study">
     <div class="instrument">
@@ -144,12 +144,12 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Follow the arrow from P1.</b> B can review X only after receiving A’s first pass and finishing W. Gray marks handoffs, scheduling and readback. The stripes show B waiting for Z’s first pass.</figcaption>
+    <figcaption><b>Who runs pass 2?</b> Light orange marks the review that starts the next draft. The two dashed lines compare the new block’s first pass with the previous block’s final check, including readback. Gray marks handoffs and readback. Stripes show waiting.</figcaption>
   </figure>
   <div class="copy">
-    <p><b>Which requests reach pass 3?</b> On a switch, the new verifier runs pass 2 for the whole batch. Once the verdict arrives, each request needs a match on both the accepted length and the next token. If the review predicted <b>A B K</b> and the verdict says <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>
+    <p><b>Which requests reach pass 3?</b> On a switch, the new verifier runs pass 2 for the whole batch. For each request, the final check must match the review on both the accepted length and the next token. If the review predicted <b>A B K</b> and the final check gives <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>
     <p>Keeping the same verifier lets us filter misses before pass 2. Switching lets us overlap pass 2 with the previous block’s final readout, at the cost of an extra pass on misses.</p>
-    <p>The handoff also has a memory cost. Passes share weights, but each pass has its own attention and convolution history. We keep both GPUs up to date as blocks advance. Speculative updates stay separate until the parent verdict confirms the prefix.</p>
+    <p>The handoff also has a memory cost. Passes share weights, but each pass has its own attention and convolution history. We keep both GPUs up to date as blocks advance. Speculative updates stay separate until the previous block’s final check confirms the prefix.</p>
   </div>
 </section>
 <section class="band" id="pruning">

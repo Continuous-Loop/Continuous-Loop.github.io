@@ -226,8 +226,8 @@
     }
     const other=(dt,detail)=>['other',dt,detail];
     // A single visible handoff separates consecutive final and shallow readouts.
-    const exchange=other(8,'Read back the verdict and hand off the next block');
-    const readback=other(2,'Read back the verdict');
+    const exchange=other(8,'Read back the result and hand off the next block');
+    const readback=other(2,'Read back the result');
     let available=add(1,'W','previous',0,'core3','tail',exchange);
     let firstEnd=add(0,'X','first',10,'pre','core1');
     let parent='X',verifier=0,afterKeep=false;
@@ -259,108 +259,97 @@
   }
   function roleTimeline(el,W){
     const panel=el.closest('figure');
-    const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C+H'};
-    const jobs={first:'Start',previous:'Finish',second:'Verify',final:'Verify',review:'Review',draft:'Draft',wait:'Wait for'};
     const {end,rows,turns}=handoffSchedule();
-    const narrow=W<580,tiny=W<400;
-    const L=tiny?42:narrow?52:64,R=W-4;
-    const scale=(R-L)/end;
-    const x=t=>L+scale*t;
-    const top=53,h=narrow?31:39,gap=26,bottom=top+h*2+gap;
-    const decisionY=bottom+57;
-    panel.querySelector('.lesson-key').innerHTML=[...key.slice(0,-1),'other','wait'].map(k=>{
-      if(k==='wait')return '<span><i class="hatch"></i>Wait</span>';
-      const label=k==='other'?'Other':names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
-      return '<span><i style="--ink:var('+ink[k]+')"></i>'+label+'</span>';
-    }).join('');
+    // Crop both lanes together. B is still completing the preceding handoff.
+    const origin=rows.find(r=>r.job==='second').start;
+    const duration=end-origin,narrow=W<580,tiny=W<400;
+    const L=tiny?39:narrow?51:63,R=W-4,scale=(R-L)/duration;
+    const x=t=>L+scale*(t-origin);
+    const top=42,h=narrow?32:40,gap=24,bottom=top+h*2+gap;
+    const decisionY=bottom+36;
+    const swatch=color=>'<i style="--ink:var('+color+')"></i>';
+    panel.querySelector('.lesson-key').innerHTML=key.slice(0,-2).map(k=>
+      '<span>'+swatch(ink[k])+names[k]+'</span>').join('')+
+      '<span class="readout-key">'+swatch(ink.tail)+'Coda+head<span>/</span>'+swatch('--review')+'review</span>'+
+      '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Wait</span>';
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
     let work='',overlay='';
     for(const gpu of [0,1]){
-      const y=top+gpu*(h+gap);
-      const lane=rows.filter(r=>r.gpu===gpu),begin=x(lane[0].start);
-      ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong')+track(begin,y,R-begin,h);
-      for(const row of lane){
-        const {id,job,start,stages}=row;
-        const label=jobs[job]+' '+id;
-        // A single verification label spans P2, P3 and the final readout.
-        if(job!=='final'&&job!=='wait'&&row.end<=end){
-          const stop=job==='second'?rows.find(r=>r.id===id&&r.job==='final').end:row.end;
-          const a=x(Math.max(0,start)),b=x(stop),room=b-a;
-          const text=room>=label.length*6.6+3?label:job==='review'?(room>=34?'Rev '+id:''):id;
-          if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
-        }
+      const y=top+gpu*(h+gap),device=gpu?'GPU B':'GPU A';
+      ground+=txt(0,y+h/2+4,device,'strong')+track(L,y,R-L,h);
+      for(const {id,job,stages} of rows.filter(r=>r.gpu===gpu)){
         for(const {kind:k,detail,from,to} of stages){
-          if(from>=end)break;
-          const left=x(from),width=scale*(to-from);
-          const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+(k==='other'?'Other · '+detail:detail||names[k]);
-          const bar=rect(left,y,width,h,fill(k,'handoff'),tip,k==='other'||k==='wait'?0:Math.min(2.8,width*.09));
-          work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
-          if(!letters[k])continue;
-          const a=Math.max(L,left),visible=Math.min(x(to),R)-a,cx=a+visible/2,cy=y+h/2;
-          if(k==='tail'&&visible<24){
-            work+='<g transform="translate('+cx+' '+cy+') rotate(-90)">'+
-              txt(0,3,letters[k],'ink on-orange slim','middle')+'</g>';
-          }else if(visible>=(k.startsWith('core')?13:7)){
-            work+=txt(cx,cy+4,letters[k],(k==='tail'?'ink on-orange':'inside')+
-              (visible<18?' slim':''),'middle');
-          }
+          if(to<=origin||from>=end)continue;
+          const left=x(Math.max(origin,from)),width=x(to)-left;
+          const shallow=k==='tail'&&job==='review';
+          const phase=k==='tail'?(shallow?'Shallow review':'Final coda+head'):detail||names[k];
+          const tip=device+' · '+(job==='previous'?'Handoff':id)+' · '+phase;
+          const color=shallow?'var(--review)':fill(k,'handoff');
+          const bar=rect(left,y,width,h,color,tip,k==='other'||k==='wait'?0:Math.min(2.8,width*.09));
+          work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+(job==='previous'?'':id)+'" data-job="'+job+'" ');
+          if(k==='other'||k==='wait'||to>end)continue;
+          work+=txt(left+width/2,y+h/2,id,'block-id'+(k==='tail'?' on-orange':''),'middle');
         }
       }
     }
-    const p1End=rows.find(r=>r.job==='first').end;
-    const reviewX=rows.find(r=>r.job==='review').stages.at(-1).from;
-    const source=x(p1End),dest=x(reviewX),edge=top+h+gap;
-    work+='<path class="pass-transfer" d="M'+source+' '+(top+h)+' L'+dest+' '+(edge-3)+'"/>'+
-      '<path fill="var(--label-2)" d="M'+dest+' '+edge+'l-4 -6h7Z"/>';
-    for(const [i,{first,verdict,swap,verifier}] of turns.entries()){
-      const cx=x(first),cls=swap?'switch':'keep';
-      const firstOnA=swap?verifier==='A':verifier==='B';
-      const ax=firstOnA?cx:x(verdict),bx=firstOnA?x(verdict):cx;
-      const middle=top+h+gap/2;
-      // Connect the two finishing edges. Reveal the span along with the stages.
-      work+='<path class="finish-span '+cls+'" d="M'+ax+' '+(top+h)+' V'+middle+' H'+bx+' V'+(top+h+gap)+'"/>';
-      const title=(swap?(narrow?'Switch ':'Switch to '):'Keep ')+verifier;
-      // Reserve room for the rightmost callout on narrow screens.
-      const half=tiny?20:narrow?25:38;
-      const labelX=Math.min(cx,R-half-(turns.length-1-i)*(2*half+7));
-      overlay+='<g class="handoff-mark '+cls+'" data-at="'+first+'">'+
-        line(cx,bottom+21,labelX,decisionY-15,'decision-pin')+
-        txt(labelX,decisionY,title,'action','middle')+
-        txt(labelX,decisionY+17,swap?'P1 first':'Verdict first','order','middle')+'</g>';
+    const stops=[],steps=[[0,0,'Two blocks in flight.','A starts pass 2 of X. B reviews X before drafting Y.']];
+    const revealDelay=430;
+    const guide=(at,kind,gpu,until=end+1)=>
+      '<g class="boundary '+kind+'" data-at="'+(at-origin)+'" data-until="'+(until-origin)+'">'+
+      line(x(at),top-7,x(at),bottom+9,'guide')+
+      '<circle cx="'+x(at)+'" cy="'+(top+h+(gpu?gap-5:5))+'" r="'+(narrow?1.9:2.5)+'" fill="var(--label)"/></g>';
+    const labels=[];
+    for(const [i,{parent,child,first,verdict,swap,verifier}] of turns.entries()){
+      const review=rows.find(r=>r.id===parent&&r.job==='review');
+      const drafter=review.gpu?'B':'A',checker=review.gpu?'A':'B';
+      const early=Math.min(first,verdict),late=Math.max(first,verdict);
+      const action=swap?'Switch P2 to '+verifier:'Keep P2 on '+verifier;
+      const order=swap?'P1 first':'Verify first';
+      labels.push(child+'. '+order+'. '+action+'.');
+      // Review unlocks drafting. Only P1 and the parent's completed verification
+      // determine the destination of P2. Readback is part of verification.
+      stops.push({at:review.end-origin,ms:550},{at:early-origin,ms:750},{at:late-origin,ms:1700});
+      overlay+=guide(review.end,'review-edge',review.gpu,early)+
+        guide(first,'pass-edge',review.gpu)+guide(verdict,'verify-edge',1-review.gpu);
+      const center=(x(early)+x(late))/2;
+      const half=narrow?(tiny?26:32):51;
+      const labelX=Math.min(center,R-half-(turns.length-1-i)*(2*half+(tiny?3:6)));
+      const cls=swap?'switch':'keep';
+      overlay+='<g class="handoff-mark '+cls+'" data-at="'+(late-origin)+'">'+
+        '<path class="decision-pin" d="M'+x(early)+' '+(bottom+9)+'v4H'+x(late)+'v-4M'+center+' '+(bottom+13)+'L'+labelX+' '+(decisionY-13)+'"/>'+
+        txt(labelX,decisionY,order,'order','middle')+
+        (narrow?txt(labelX,decisionY+15,swap?'Switch':'Keep','action','middle')+
+          txt(labelX,decisionY+29,'P2 on '+verifier,'action','middle'):
+          txt(labelX,decisionY+18,action,'action','middle'))+'</g>';
+      steps.push(
+        [review.end-origin,0,'Review of '+parent+' complete.',drafter+' drafts '+child+' while '+checker+' verifies '+parent+'.'],
+        [early-origin,0,swap?'Pass 1 of '+child+' complete.':'Verification of '+parent+' complete.',
+          swap?checker+' is still verifying '+parent+'.':checker+' waits for '+drafter+' to finish pass 1 of '+child+'.'],
+        [late-origin,0,'Compare the two lines.','Which finished first, pass 1 of '+child+' or verification of '+parent+'?'],
+        [late-origin,revealDelay,order+'. '+action+'.',
+          swap?drafter+' continues with pass 2 of '+child+'. '+checker+' takes over drafting.':
+               checker+' takes '+child+' for pass 2. '+drafter+' keeps drafting.']
+      );
     }
-    // Clip the drawing, keeping the last pass at its full width underneath.
+    // Show only the leading edge of the last P2 without shrinking the pass.
     ground+='<defs><clipPath id="handoff-window"><rect x="'+L+'" y="'+top+'" width="'+(R-L)+'" height="'+(bottom-top)+'"/></clipPath></defs>';
-    const windowed='<g clip-path="url(#handoff-window)">'+work+'</g>';
-    const labels=turns.map(({child,swap,verifier})=>
-      (swap?'Switch to ':'Keep ')+verifier+' for '+child+'.');
-    const view=paint(el,W,decisionY+24,L,R,end,ground,windowed,[[top-4,bottom+4]],
-      'ContinuousLoop. A finishes P1 of X before B can review X. '+labels.join(' '),overlay);
-    const markers=[...el.querySelectorAll('[data-at]')];
-    const steps=[
-      [0,'Two blocks in flight.','A runs the prelude and P1 of X while B finishes the previous block, W.'],
-      [p1End,'X’s first pass is ready.','A can continue with P2. B needs the P1 output and the verdict on W before it can review X.'],
-      [reviewX,'Review X.','B uses A’s P1 output to review X and then drafts Y. A continues verifying X.']
-    ];
-    for(const {parent,child,first,verdict,swap,verifier} of turns){
-      const other=verifier==='A'?'B':'A';
-      if(swap){
-        steps.push([first,'Switch to '+verifier+'.',
-          verifier+' finishes P1 of '+child+' before '+other+' finishes verifying '+parent+'. '+verifier+' takes over P2.']);
-      }else{
-        if(verdict<first)steps.push([verdict,verifier+' waits.',
-          verifier+' has finished verifying '+parent+', but '+other+' is still running P1 of '+child+'.']);
-        steps.push([first,'Keep '+verifier+'.',
-          verifier+' already has the verdict on '+parent+' when '+other+' finishes P1 of '+child+'. '+verifier+' takes '+child+' for P2.']);
-      }
-    }
+    work='<g clip-path="url(#handoff-window)">'+work+'</g>';
+    const view=paint(el,W,decisionY+(narrow?40:31),L,R,duration,ground,work,[[top-7,bottom+9]],
+      'ContinuousLoop. A starts pass 2 of X while B prepares to review X. '+labels.join(' '),overlay);
+    const guides=el.querySelectorAll('.boundary'),markers=el.querySelectorAll('.handoff-mark');
     const note=panel.querySelector('.readout');
-    const step=t=>steps.findLast(row=>t>=row[0]);
     let prev;
-    return {...view,unit:'units',label:t=>step(t)[1],update(t){
+    return {...view,stops,unit:'units',label:()=>prev[2],update(t,held=Infinity){
       view.update(t);
-      for(const marker of markers)marker.classList.toggle('pending',t<Number(marker.dataset.at));
-      const item=step(t);
-      if(item!==prev){note.innerHTML='<b>'+item[1]+'</b> '+item[2];prev=item;}
+      for(const edge of guides){
+        edge.classList.toggle('pending',t<+edge.dataset.at||t>=+edge.dataset.until);
+      }
+      for(const marker of markers){
+        const at=+marker.dataset.at;
+        marker.classList.toggle('pending',t<at||(t===at&&held<revealDelay));
+      }
+      const item=steps.findLast(([at,delay])=>t>at||(t===at&&held>=delay));
+      if(item!==prev){note.innerHTML='<b>'+item[2]+'</b> '+item[3];prev=item;}
     }};
   }
 
@@ -369,39 +358,63 @@
     const play=fig.querySelector('.play'),range=fig.querySelector('input'),clock=fig.querySelector('output');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const picker=fig.querySelector('.segmented');
-    let c='1',view,t=0,frame=0,epoch=0,started=false,drag=null;
-    function seek(next){
+    let c='1',view,t=0,frame=0,epoch=0,started=false,drag=null,held=Infinity;
+    function seek(next,hold=Infinity){
       t=clamp(next,0,view.end);
-      view.update(t);
+      held=hold;
+      view.update(t,held);
       clock.textContent=view.label(t);
       range.value=String(t);
       range.setAttribute('aria-valuetext',view.label(t));
-      const label=frame?'Pause':t>=view.end?'Replay':'Play';
+      const label=frame?'Pause':t>=view.end&&held===Infinity?'Replay':'Play';
       if(play.textContent!==label)play.textContent=label;
     }
     function pause(){
       cancelAnimationFrame(frame);
       frame=0;
       started=true;
-      seek(t);
+      seek(t,held);
     }
+    // Optional stops affect playback only. The slider always follows diagram time.
+    let lastFrame=0;
     function advance(now){
-      seek(view.end*(now-epoch)/(1000*seconds));
+      // A delayed frame must not skip the comparison before the answer appears.
+      if(view.stops){
+        epoch+=Math.max(0,now-lastFrame-50);
+        lastFrame=now;
+      }
+      let elapsed=now-epoch;
+      for(const {at,ms} of view.stops||[]){
+        const hold=elapsed-1000*seconds*at/view.end;
+        if(hold<0)break;
+        if(hold<ms){
+          seek(at,hold);
+          frame=requestAnimationFrame(advance);
+          return;
+        }
+        elapsed-=ms;
+      }
+      seek(view.end*elapsed/(1000*seconds));
       if(t<view.end)frame=requestAnimationFrame(advance);
       else pause();
     }
     function start(fromStart=false){
       cancelAnimationFrame(frame);
       started=true;
-      if(fromStart || t>=view.end)t=0;
-      epoch=performance.now()-seconds*1000*t/view.end;
-      frame=requestAnimationFrame(advance);seek(t);
+      if(fromStart||(t>=view.end&&held===Infinity)){t=0;held=Infinity;}
+      lastFrame=performance.now();
+      epoch=lastFrame-seconds*1000*t/view.end;
+      for(const {at,ms} of view.stops||[]){
+        if(at>t)break;
+        epoch-=at===t?Math.min(ms,held):ms;
+      }
+      frame=requestAnimationFrame(advance);seek(t,held);
     }
     function redraw(){
       const atEnd=!view||t>=view.end;
       view=layout(el,Math.max(204,el.clientWidth),c);
       range.max=String(view.end);range.step='any';
-      seek(atEnd?view.end:t);
+      seek(atEnd?view.end:t,held);
     }
     if(picker){
       for(const width of Object.keys(metrics)){
@@ -468,7 +481,7 @@
   }
   player('pass-wait',example,14);
   player('round-cost',measured,13);
-  player('handoff',roleTimeline,16);
+  player('handoff',roleTimeline,11);
   const factor=(c,k)=>(metrics[c]['2dsd'][k]/metrics[c].plain[k]).toFixed(2);
   const high=Math.max(...Object.keys(metrics).map(Number));
   const coreTime=(c,method)=>fmt(sum(metrics[c][method].slots.map(slot=>
