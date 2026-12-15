@@ -233,7 +233,11 @@
     const {draft,pre,pass,readout}=dualGpuStageWidths;
     const widths={draft,pre,core1:pass,core2:pass,core3:pass,review:readout,tail:readout,ship:5,write:4};
     const stages=[],cursor=[0,0,0],requests=[1,2];
-    function run(lane,block,...kinds){
+    const subscript=['','₁','₂'];
+    const partial=misses===1&&!lockstep;
+    const batch=partial?[1]:requests;
+    function run(lane,letter,...kinds){
+      const block=letter&&(lane?[lane]:batch).map(r=>letter+subscript[r]).join(' + ');
       for(const kind of kinds){
         const from=cursor[lane],to=from+widths[kind];
         stages.push({lane,block,kind,from,to});
@@ -246,23 +250,21 @@
     }
     const write=()=>requests.forEach(r=>run(r,'','write'));
     const prepare=(r,block)=>run(r,block,'draft','pre','core1');
-    const partial=misses===1&&!lockstep;
-    const batch=partial?[1]:requests;
     const recoverFirst=misses>0&&!partial;
     if(recoverFirst){
       write();
       if(misses===2)prepare(1,'X');
       prepare(2,'X');
-      wait(1,cursor[2],'X is ready on request 1');
-      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for request 2 to rebuild X');
+      wait(1,cursor[2],'X₁ is ready');
+      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for B to rebuild X₂');
     }
     const handoff=cursor[0];
     run(0,'X','ship','core2','core3','tail');
     for(const r of batch)run(r,'X','ship');
-    if(partial)wait(2,cursor[1],'B hands off X for request 1');
+    if(partial)wait(2,cursor[1],'B hands off X₁');
     if(!(lockstep&&recoverFirst))write();
     for(const r of batch)run(r,'X','review');
-    if(partial)wait(2,cursor[1],'B checks X on request 1 before batching both drafts');
+    if(partial)wait(2,cursor[1],'B checks X₁ before batching both drafts');
     const draftAt=cursor[1];
     prepare(1,'Y');
     prepare(2,partial?'X':'Y');
@@ -286,7 +288,7 @@
       const edge=x(schedule.end),group=partial?'R1':'R1 + R2';
       const y=[top+34,top+34+h+8,top+34+2*h+10],bottom=y[2]+h;
       base+=txt(0,top+16,title,'series-name');
-      base+=txt(0,y[0]+h/2-3,'GPU A','strong')+txt(0,y[0]+h/2+11,group,'axis');
+      base+=txt(0,y[0]+h/2+4,'GPU A','strong');
       base+=txt(0,(y[1]+y[2]+h)/2+4,'GPU B','strong');
       for(const r of [1,2])base+=txt(L-5,y[r]+h/2+4,'R'+r,'axis','end');
       for(const yy of y)base+=track(L,yy,edge-L,h);
@@ -296,26 +298,32 @@
         const left=x(from),width=x(to)-left;
         const k=kind==='ship'||kind==='write'?'other':kind;
         const device=lane?'GPU B · Request '+lane:'GPU A · '+group;
-        const activity=kind==='draft'&&block==='X'?'Rebuild X':phases[kind];
+        const activity=kind==='draft'&&block.startsWith('X')?'Rebuild':phases[kind];
         const tip=title+' · '+device+' · '+(block?block+' · ':'')+(reason||activity);
         const color=k==='review'?'var(--review)':fill(k,'batch-policy');
         work+=rect(left,y[lane],width,h,color,tip,k==='other'||k==='wait'?0:2.8)
           .replace('<rect ','<rect data-stage="'+kind+'" data-lane="'+lane+'" data-block="'+block+'" ');
         const mid=left+width/2,cy=y[lane]+h/2;
         if(k==='wait'){
-          const label=lane===0?(misses===2?'Waiting for both':'Waiting for R2'):lane===1?'X ready':'';
+          const label=lane===0?(misses===2?'Waiting for both':'Waiting for X₂'):lane===1?'X₁ ready':'';
           if(label&&width>label.length*(narrow?5:6.5)+4)work+=txt(mid,cy,label,'wait-id','middle');
         }else if(k!=='other'&&block){
-          work+=txt(mid,cy,block,'block-id'+(k==='tail'||k==='review'?' on-orange':''),'middle');
+          const cls='block-id'+(k==='tail'||k==='review'?' on-orange':'');
+          if(block.includes(' + ')&&width<(narrow?44:57)){
+            const [a,b]=block.split(' + ');
+            work+=txt(mid,cy-6,a,cls,'middle')+txt(mid,cy+6,b,cls,'middle');
+          }else{
+            work+=txt(mid,cy,block,cls,'middle');
+          }
         }
       }
       overlay+='<g class="verified" data-at="'+schedule.end+'">'+
-        txt(edge-6,top+16,'R1 commits X','bold-number','end')+
+        txt(edge-6,top+16,'X₁ commits','bold-number','end')+
         line(edge,top+10,edge,bottom,'finish-edge')+'</g>';
       if(partial){
         // Put the difference directly between the two completion edges.
         // The blue area is an annotation, never a GPU wait or another batch.
-        const w=R-edge,mid=edge+w/2,cy=(bottom+y[0])/2,small=w<176;
+        const w=R-edge,mid=edge+w/2,cy=(bottom+y[0])/2,small=w<212;
         const a=edge+Math.min(18,w*.11),b=R-(a-edge);
         overlay+='<g class="lead" data-at="'+schedule.end+'">'+
           rect(edge+1,y[0],w-1,bottom-y[0],'var(--brand-tint)','',0)+
@@ -323,28 +331,28 @@
           '<path class="lead-arrow" d="M'+a+' '+cy+'H'+b+' M'+(a+5)+' '+(cy-4)+'l-5 4 5 4 M'+(b-5)+' '+(cy-4)+'l5 4 -5 4"/>'+
           (small?txt(mid,cy-27,'One rebuild','lead-title','middle')+txt(mid,cy-12,'earlier','lead-title','middle'):
             txt(mid,cy-13,'One rebuild earlier','lead-title','middle'))+
-          txt(mid,cy+22,small?'R1 is ready':'R1 can move on to Y','axis','middle')+'</g>';
+          txt(mid,cy+22,small?'On to Y₁':'Request 1 can move on to Y₁','axis','middle')+'</g>';
       }
     }
     const axisY=2*pitch-5;
     base+=line(L,axisY,R-98,axisY,'hair')+txt(R,axisY+4,'Relative time →','axis','end');
     if(misses===1){
-      notes.push([0,'X is ready for request 1.','Request 2 has to rebuild X. Lockstep makes GPU A wait for that rebuild. Async starts verification on request 1 immediately.'],
-        [async.draftAt,'One batch on GPU B.','B drafts Y for request 1 and rebuilds X for request 2 together. Meanwhile, A is already verifying X for request 1.'],
-        [lock.handoff,'Lockstep finally hands off X.','GPU A takes both requests together. In async, A is already finishing request 1.'],
-        [async.end,'Async commits X for request 1.','At that instant, lockstep is still in Loop 2. Watch how long it takes to reach the same point.'],
-        [end,'Lockstep reaches the same point one rebuild later.','With async, GPU A verified X for request 1 while B rebuilt X for request 2.']);
+      notes.push([0,'X₁ is ready.','Lockstep makes GPU A wait while B rebuilds X₂. Async lets A start verifying X₁ immediately.'],
+        [async.draftAt,'One batch on GPU B.','B drafts Y₁ and rebuilds X₂ in one batch while A verifies X₁.'],
+        [lock.handoff,'Lockstep hands off X₁ and X₂.','In async, A is already finishing X₁.'],
+        [async.end,'Async commits X₁.','At that instant, lockstep is still in Loop 2. Watch how long it takes to reach the same point.'],
+        [end,'Lockstep reaches the same point one rebuild later.','With async, GPU A verified X₁ while B rebuilt X₂.']);
       for(const at of [async.draftAt,lock.handoff,async.end])stops.push({at,ms:at===async.end?2100:1000});
     }else if(misses===2){
-      notes.push([0,'Both requests need a rebuild.','B rebuilds X for both requests. Neither schedule has work for A yet.'],
+      notes.push([0,'Both requests need a rebuild.','B rebuilds X₁ and X₂ together. Neither schedule has work for A yet.'],
         [lock.handoff,'Both rebuilds are ready.','A can now start Loop 2 for both requests.'],
         [end,'Both finish together.','With no ready request, GPU A had to wait for the rebuild in both schedules.']);
     }else{
-      notes.push([0,'Both requests are ready.','A verifies X for both requests while B uses their Loop 1 outputs to prepare Y.'],
-        [end,'Both finish together.','With no rebuild, the two schedules hand off X at the same time.']);
+      notes.push([0,'Both requests are ready.','A verifies X₁ and X₂ while B uses their Loop 1 outputs to prepare Y₁ and Y₂.'],
+        [end,'Both finish together.','With no rebuild, the two schedules hand off X₁ and X₂ at the same time.']);
     }
     const view=paint(el,W,pitch*2+4,L,R,end,base,work,ranges,
-      'Time until request 1 commits X. '+notes.map(n=>n[2]).join(' '),overlay);
+      'Time until X₁ commits. '+notes.map(n=>n[2]).join(' '),overlay);
     const marks=el.querySelectorAll('[data-at]'),cursors=el.querySelector('[data-cursor]');
     const readout=el.closest('figure').querySelector('.readout');
     let last;

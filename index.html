@@ -13,7 +13,7 @@
   <script defer src="assets/results.js?v=3db178bd0f"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
-  <script defer src="assets/bottlenecks.js?v=085f855567"></script>
+  <script defer src="assets/bottlenecks.js?v=41601d77e6"></script>
   <link rel="stylesheet" href="assets/roles.css?v=af62aa1b17">
 </head>
 <body id="top">
@@ -91,13 +91,13 @@
   <div class="copy">
     <h2>Should one miss stall the whole batch?</h2>
     <p>In RelayLoop, GPU A verifies the current block, X, while GPU B prepares the next one, Y. A runs Loops 2 and 3 of X, then <b>Final-verify</b> decides what to commit. B reads the output of Loop 1 to predict the accepted length and the next token. This early check, <b>Pre-verify</b>, lets B draft Y and run it through Pre-Loop and Loop 1 before A finishes X.</p>
-    <p>Now imagine two requests at the start of that cycle. For request 1, B predicted the end of the previous block correctly. <b>X is ready for Loop 2.</b> For request 2, B guessed the wrong starting token and must rebuild X from the confirmed prefix.</p>
-    <p><b>Lockstep</b> makes A wait for the rebuild so it can verify both requests together. <b>Async</b> sends request 1 to A immediately. While A verifies X, B drafts Y for request 1 and rebuilds X for request 2 in a single batch.</p>
+    <p>Follow two requests. Each advances from X to Y to Z. The subscript identifies the request, so X₁ and X₂ are the current blocks for requests 1 and 2. B predicted the starting point of X₁ correctly, but guessed the wrong starting token for X₂. <b>X₁ is ready for Loop 2.</b> B must rebuild X₂ from the confirmed prefix.</p>
+    <p><b>Lockstep</b> makes A wait for the rebuild so it can verify X₁ and X₂ together. <b>Async</b> sends X₁ to A immediately. While A verifies X₁, B drafts Y₁ and rebuilds X₂ in a single batch.</p>
   </div>
   <figure id="batch-policy" class="study">
     <div class="instrument">
       <div class="strip">
-        <h3>When can request 1 commit X?</h3>
+        <h3>When does X₁ commit?</h3>
         <div class="segmented" role="group" aria-label="Pre-verify predictions for the previous block"></div>
       </div>
       <div class="lesson-canvas"></div>
@@ -110,7 +110,7 @@
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Follow X on request 1.</b> Both timelines start together and each stops when GPU A finishes verifying X for that request. R1 and R2 share GPU B. Aligned stages on B run in one batch. Stripes show waiting.</figcaption>
+    <figcaption><b>Follow X₁.</b> Both timelines start together and each stops when GPU A finishes verifying X₁. R1 and R2 share GPU B. Aligned stages on B run in one batch. Stripes show waiting.</figcaption>
   </figure>
   <div class="copy">
     <p>With one miss, async takes the rebuild off request 1’s critical path. Request 2 still needs the same work and can finish later. When both requests hit or both miss, they become ready together.</p>
