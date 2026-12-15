@@ -1,10 +1,9 @@
 /* The two opening timelines share the article's controls and color tokens. */
 #bottlenecks{padding-top:52px;padding-bottom:4px}
 #bottlenecks h3 .num{color:var(--link)}
-#bottlenecks .bridge{margin-top:27px}
 .study{margin:26px 0 30px}
-.study,#race{--pass1:#2699ce;--pass2:#0872d6;--pass3:#3c4b98;--other:#94949d}
-.study figcaption{max-width:var(--measure);margin:15px auto 0}
+.study{--pass1:#2699ce;--pass2:#0872d6;--pass3:#3c4b98;--other:#94949d}
+.study figcaption{margin:15px 0 0}
 .study .strip{margin:0 0 15px}
 .study .context,.load-picker>span{font-size:13px;color:var(--label-2);font-weight:500;letter-spacing:0}
 .load-picker{display:flex;align-items:center;gap:11px}
@@ -62,4 +61,4 @@
  .study .commits{font-size:12px}
 }
 @media(max-width:370px){.study .load-picker>span{max-width:72px;line-height:1.25}}
-@media(prefers-color-scheme:dark){.study,#race{--pass1:#3196bb;--pass2:#1970c9;--pass3:#595dba}}
+@media(prefers-color-scheme:dark){.study{--pass1:#3196bb;--pass2:#1970c9;--pass3:#595dba}}
