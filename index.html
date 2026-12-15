@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ContinuousLoop · Beyond lockstep in RelayLoop</title>
+  <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/continuous.css">
+  <script defer src="assets/measurements.js"></script>
+  <script defer src="assets/figures.js"></script>
+  <script defer src="assets/results.js"></script>
+</head>
+<body id="top">
+<nav class="nav" aria-label="Main navigation">
+  <div class="nav-inner">
+    <a href="#top" class="brand"><img class="logo" alt="" src="assets/logo.svg">ContinuousLoop</a>
+    <a href="#lockstep">Lockstep</a><a href="#async">Async</a><a href="#switch">Role switching</a>
+    <a href="#pruning">Pruning</a><a href="#results">Results</a>
+    <a href="relayloop/index.html">Original post ↗</a>
+  </div>
+</nav>
+<header class="hero">
+  <h1>Beyond lockstep in RelayLoop</h1>
+  <p class="lede">Sixteen requests are decoding together. One of them guessed the next block wrong. Should the other fifteen wait?</p>
+  <div class="authors">Linye Wei<sup>1</sup>, Yihao Liang<sup>2</sup></div>
+  <div class="affil"><sup>1</sup>Peking University &nbsp;&nbsp; <sup>2</sup>Princeton University</div>
+  <div class="buttons"><a class="btn ghost" href="#results">View results <span aria-hidden="true">↓</span></a><a class="btn" href="relayloop/index.html">Read RelayLoop</a></div>
+</header>
+<main>
+<div class="video-wrap">
+  <figure class="opening" id="race">
+    <div class="instrument">
+      <div class="strip"><h2>Who waits for a rebuild?</h2>
+        <div class="segmented" role="group" aria-label="Outcome of the previous block">
+          <button data-case="all">Both hit</button><button data-case="one" class="on">One miss</button><button data-case="none">Both miss</button>
+        </div>
+      </div>
+      <div class="diagram"></div>
+      <div class="legend stages"></div>
+      <div class="playback"><button class="play" type="button">Play</button><input type="range" min="0" max="1000" value="0" aria-label="Explore lockstep and asynchronous decoding in time"><button type="button" class="replay" aria-label="Restart the schedule">↺</button></div>
+      <p class="readout"></p>
+    </div>
+    <figcaption><b>Same two GPUs, same two requests.</b> Start just after verification of block X. Y, Z and U are successive blocks, and the subscript identifies the request. Change the outcome above or drag the time slider. All schedules on this page illustrate dependencies in relative time. Measurements appear in <a href="#results">Results</a>.</figcaption>
+  </figure>
+</div>
+<section id="lockstep">
+  <h2>Where the wait comes from</h2>
+  <p>In <a href="https://relayloop.github.io/">RelayLoop</a>, the two GPUs work on different blocks of the same answer. The model we use here, TML-d24-varloop, runs six prelude layers, three passes through a twelve-layer core, then six coda layers and the vocabulary head. The core reuses its weights on every pass.</p>
+  <p>Call the block being verified <b>X</b>. GPU A runs passes 2 and 3, the coda and the head. Meanwhile GPU B reads out X after pass 1. This shallow <i>review</i> predicts two things. How many drafts will survive? What token will the target emit next? We call that token the <i>anchor</i>.</p>
+  <p>With that guess, B can already draft <b>Y</b> and run its prelude and first pass. A matching length and anchor make Y ready. If either is wrong, B has to rebuild Y from the actual verdict. Its speculative writes live in a separate cache until the verdict arrives.</p>
+  <p>One request has to pay for its own miss. In lockstep, every other request in the batch pays for it too.</p>
+</section>
+<section class="band" id="async">
+  <h2>Verify whoever is ready</h2>
+  <p class="hook">Suppose the first request hits and the second misses.</p>
+  <p>With <b>lockstep</b>, A has a perfectly usable Y₁ but waits while B drafts Y₂ again, runs the prelude and finishes pass 1. Only then does A verify the pair.</p>
+  <p>With <b>asynchronous verification</b>, A takes Y₁ immediately. B reviews Y₁, then combines two different jobs in one drafter call. It looks ahead to Z₁ for the first request and rebuilds Y₂ for the second. Both go through the same prelude and first pass.</p>
+  <div class="tbl-wrap">
+    <table class="flow">
+      <thead><tr><th>Request</th><th>Verdict on X</th><th>GPU A verifies</th><th>GPU B prepares</th><th>Ready next*</th></tr></thead>
+      <tbody><tr><td>1</td><td>Hit</td><td>Y₁</td><td>Draft Z₁</td><td>Z₁</td></tr>
+      <tr><td>2</td><td>Miss</td><td class="muted">Idle slot</td><td>Rebuild Y₂</td><td>Y₂</td></tr></tbody>
+    </table>
+  </div>
+  <p class="small">* Assuming the review of Y₁ also hits. The rebuilt Y₂ starts from a confirmed anchor, so it can enter verification on the next step.</p>
+  <p>The two requests are now a block apart. That is fine. They can still share the next verification batch. If every request misses, A has nothing to verify. Try <a href="#race" id="all-miss">Both miss</a> in the schedule above.</p>
+</section>
+<section id="switch">
+  <h2>Let the finish order decide</h2>
+  <p>Even when every guess hits, B can finish the first pass of Y while A is still reading out X. Waiting for A leaves B idle. Always switching roles creates the opposite problem when A finishes first.</p>
+  <figure class="bleed" id="handoff">
+    <div class="instrument">
+      <div class="strip"><h3>Who runs pass 2 of Y?</h3>
+        <div class="segmented" role="group" aria-label="Which GPU finishes first">
+          <button data-case="swap" class="on">Pass 1 first</button><button data-case="stay">Verdict first</button>
+        </div>
+      </div>
+      <div class="diagram"></div>
+      <div class="legend stages"></div>
+      <div class="playback"><button class="play" type="button">Play</button><input type="range" min="0" max="1000" value="0" aria-label="Explore the conditional handoff in time"><button type="button" class="replay" aria-label="Restart the schedule">↺</button></div>
+      <p class="readout"></p>
+    </div>
+    <figcaption><b>The two GPUs exchange jobs only when B gets ahead.</b> This example starts with two requests. X confirms one guess and rejects the other. A needs Y’s pass-1 state for review if the roles switch, or for verification if they stay the same. State transfer and host overhead are omitted.</figcaption>
+  </figure>
+  <h3>Pass 1 finishes first. Switch.</h3>
+  <p>B goes straight into pass 2 on <em>both</em> speculative blocks. When X’s verdict arrives, A can use the surviving pass-1 state for review. B keeps only the matching request for pass 3. A drafts the next block for that request and rebuilds the other one.</p>
+  <h3>The verdict finishes first. Stay.</h3>
+  <p>A already knows which guess was right. As soon as B hands over pass 1, A runs passes 2 and 3 only for the survivor. B keeps its drafting role. If both completion events are visible at the decision point, we take this path.</p>
+  <p>The trade is narrow. Starting pass 2 early can hide some of the wait, but every miss then wastes a pass-2 row. To switch at all, each GPU must have access to the right history for each pass. Shared weights still produce different keys and values at different depths.</p>
+</section>
+<section class="band" id="pruning">
+  <h2>How much of a block is worth finishing?</h2>
+  <p>DFlash2 proposes seven tokens. The target processes eight positions, starting at the previous anchor. If the first draft is wrong, the first full-depth prediction already tells us what to emit. Reading out the other seven positions cannot change that decision.</p>
+  <p>We use the review to choose a short prefix. If it predicts a first error at draft 3, we keep predictions 1 through 5. Two extra positions give the target room to accept more than the review expected. We cap the width at eight.</p>
+  <figure class="bleed" id="packing">
+    <div class="instrument">
+      <div class="strip"><h3>Pack four requests together</h3>
+        <div class="segmented" role="group" aria-label="When the shallow review becomes available">
+          <button data-case="core" class="on">Before pass 3</button><button data-case="tail">Before coda</button><button data-case="late">Too late</button>
+        </div>
+      </div>
+      <div id="pack-grid"></div>
+      <div class="pack-control">
+        <label for="cut">First error predicted for request 4</label>
+        <input type="range" id="cut" min="1" max="8" step="1" value="3"><output id="cut-label" for="cut">3</output>
+      </div>
+      <div class="pack-legend legend"><span><i class="keep"></i>Kept</span><span><i class="margin"></i>Extra room</span><span><i class="fillrow"></i>Alignment</span><span><i class="omit"></i>Skipped</span></div>
+      <p class="readout" aria-live="polite"></p>
+    </div>
+    <figcaption><b>When the review arrives matters.</b> Slide the fourth cut to change the packed width. Position 8 is the bonus prediction after seven accepted drafts. The scheduler rounds the combined width up to a multiple of eight.</figcaption>
+  </figure>
+  <p>We check twice. A review available at the entrance to pass 3 can shorten both pass 3 and the readout. A review that arrives while pass 3 is running can still shorten the coda and head. Once the coda starts, we leave the whole block alone.</p>
+  <p>The packing decision is a batch decision. If removing the suffixes would leave the same physical batch width, we keep everything. If we do shorten a block and the target would have accepted still more, the last retained prediction becomes the new anchor. We give up that extra progress and continue from there. There is no second check of the skipped suffix.</p>
+</section>
+<section id="results" class="wide">
+  <div class="copy"><h2>Results</h2>
+    <p>We run greedy decoding on two A100 80 GB GPUs with TML-d24-varloop-research at three passes and its 2DSD Inkling-2-Mini VarLoop DFlash2 drafter. The same prompts run to EOS or 1,024 new tokens. Each benchmark fills its own request slots as answers finish.</p>
+    <p class="hook" id="finding"></p>
+  </div>
+  <figure id="scaling">
+    <div class="chart"><div id="plot"></div><div id="plot-key" class="legend"></div></div>
+    <figcaption id="plot-caption"></figcaption>
+  </figure>
+  <h3>By benchmark</h3>
+  <div class="results-pickers">
+    <div class="pick"><span>Concurrent requests</span><div class="segmented" id="width" role="group" aria-label="Concurrent requests"></div></div>
+    <label class="pick" for="metric">Metric<select id="metric">
+      <option value="0">Full-concurrency decode · tok/s</option>
+      <option value="1">Total throughput · tok/s</option>
+      <option value="4">Speedup over AR · ×</option>
+      <option value="2">Tokens per round</option>
+      <option value="3">Time per round · ms</option>
+    </select></label>
+  </div>
+  <div class="tbl-wrap results-scroll" tabindex="0" role="region" aria-label="Benchmark results. Scroll horizontally for all columns."><table id="matrix"></table></div>
+  <p class="small" id="legend"></p>
+  <p id="progress" class="small"></p>
+  <div class="copy">
+    <h3>What the numbers measure</h3>
+    <p>AR, plain DFlash2 and 2DSD run on one GPU for one request. At higher concurrency, each runs on two independent replicas with half the slots on each. SSD and the four RelayLoop schedules use both GPUs cooperatively at every concurrency. In SSD, the verifier still executes all three core passes.</p>
+    <p>Full-concurrency decode counts only the intervals when all slots are occupied, excluding prefill. Total throughput includes prefill, refills and the final partially occupied steps. Both exclude model loading and graph capture. Speedup divides each method’s full-concurrency rate by AR’s at the same concurrency on the same benchmark.</p>
+    <p>A round spans one step for AR and plain DFlash2, three for 2DSD and two for SSD and the RelayLoop schedules. We count all tokens committed in that interval, including corrections and bonuses. For independent replicas, we average the two step counts. Individual blocks may overlap within a round.</p>
+    <p>These measurements cover decoding efficiency. They do not establish answer quality or token-for-token equivalence.</p>
+    <details class="table-toggle"><summary>Models, workloads and data</summary>
+      <p><a href="https://huggingface.co/thinkingmachines/TML-d24-varloop-research">Target model</a> · <a href="https://huggingface.co/minseo25/2dsd-inkling-2-mini-varloop-dflash2-drafter">DFlash2 drafter</a> · <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a></p>
+      <p id="workloads"></p>
+      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, plain DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison.</p>
+      <a href="assets/measurements.csv" download>Download the benchmark table (CSV)</a>
+    </details>
+  </div>
+</section>
+</main>
+<footer><a href="https://relayloop.github.io/">RelayLoop</a> &nbsp; · &nbsp; <a href="relayloop/index.html">Original design</a> &nbsp; · &nbsp; <a href="https://github.com/Continuous-Loop/Continuous-Loop.github.io">Page source</a> &nbsp; · &nbsp; 2026</footer>
+</body>
+</html>
