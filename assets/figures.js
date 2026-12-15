@@ -1,4 +1,6 @@
-/* Relative time only. The time axes below do not read benchmark results. */
+/* Shared drawing units for the two dual-GPU schedules. */
+const dualGpuStageWidths=Object.freeze({draft:17,pre:20,pass:45,readout:24});
+
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
@@ -8,10 +10,10 @@
     c:['C+H','--read','dark'], w:['Wait','','waiting']
   };
   const legend = [['--draft','Draft'],['--pre','Prelude'],['--core','Core pass 1 / 2 / 3'],['--read','Coda+head/review'],['','Wait']];
-  const pass=5.6, readout=3.5;
+  const {draft:proposal,pre,pass,readout}=dualGpuStageWidths;
   const verify = [['two',pass],['three',pass],['c',readout]];
   const review = [['c',readout]];
-  const draft = [['d',2.55],['p',2.35],['one',pass]];
+  const draft = [['d',proposal],['p',pre],['one',pass]];
   const span = tasks => tasks.reduce((t,[,s])=>t+s,0);
   const put = (lane,at,steps,note) => {
     const start=at;
@@ -66,7 +68,7 @@
     const el=box.querySelector('.diagram'),id=box.id;
     const {end,tracks}=model;
     const mobile=el.clientWidth<610;
-    const W=mobile?328:884, H=mobile?(tracks.length===2?487:370):(tracks.length===2?334:196);
+    const W=mobile?328:884, H=mobile?(tracks.length===2?540:370):(tracks.length===2?334:196);
     const start=mobile?51:78, scale=((mobile?H:W)-start-(mobile?16:6))/end;
     const at=t=>start+t*scale;
     let out='<defs><pattern id="wait-'+id+'" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 7L7 0M6 8L8 6" stroke="var(--separator)" stroke-width="1.45"/></pattern><marker id="tip-'+id+'" markerWidth="5" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L5 3L0 6Z" fill="var(--label-2)"/></marker></defs>';

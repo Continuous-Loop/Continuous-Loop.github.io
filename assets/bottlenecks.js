@@ -209,9 +209,9 @@
   // [block, physical GPU, job, start, successive stage boundaries].
   // Fixed work per stage. Stripes show the time before an input becomes available.
   function handoffSchedule(){
-    const pass=16,pre=4,draft=4,readout=10;
+    const {draft,pre,pass,readout}=dualGpuStageWidths;
     // Illustrative readiness times, relative to the end of each review.
-    const inputWait={Y:4,Z:4};
+    const inputWait={Y:8,Z:4};
     const rows=[],turns=[],waits=[];
     function add(id,gpu,job,start,...durations){
       const row=[id,gpu,job,start];
@@ -244,7 +244,6 @@
       draft:['draft','pre','core1'],review:['tail'],verify:['core2','core3','tail']
     };
     const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C+H'};
-    const words={pre:'Pre'};
     const jobs={draft:'Draft',review:'Review',verify:'Verify'};
     const short={draft:'Draft',review:'Rev',verify:'Verify'};
     const {end,rows,turns,waits}=handoffSchedule();
@@ -285,12 +284,14 @@
           const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+names[k];
           const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
-          const word=width>=38&&words[k]?words[k]:letters[k];
-          const visible=Math.min(width,R-left);
-          const minWidth=k==='tail'?24:k.startsWith('core')?13:7;
-          const tag=visible>=minWidth?word:'';
-          if(tag)work+=txt(left+visible/2,y+h/2+4,tag,
-            (k==='tail'?'ink on-orange':'inside')+(visible<18?' slim':''),'middle');
+          const visible=Math.min(width,R-left),cx=left+visible/2,cy=y+h/2;
+          if(k==='tail'&&visible<24){
+            work+='<g transform="translate('+cx+' '+cy+') rotate(-90)">'+
+              txt(0,3,letters[k],'ink on-orange slim','middle')+'</g>';
+          }else if(visible>=(k.startsWith('core')?13:7)){
+            work+=txt(cx,cy+4,letters[k],(k==='tail'?'ink on-orange':'inside')+
+              (visible<18?' slim':''),'middle');
+          }
         }
       }
     }
