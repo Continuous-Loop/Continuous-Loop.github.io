@@ -7,10 +7,10 @@
   <meta name="description" content="How conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/continuous.css?v=22ee51d6e7">
+  <link rel="stylesheet" href="assets/continuous.css?v=df7514049b">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=a937da2cb3"></script>
+  <script defer src="assets/results.js?v=98b75552cb"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
   <script defer src="assets/bottlenecks.js?v=e128e170e1"></script>
@@ -174,41 +174,58 @@
   <p>Try moving request 4 from 2 to 5. The prefixes now need 25 positions, which rounds up to 32. At that point we keep all four blocks intact. When we prune and every earlier draft passes, the last retained prediction becomes the next anchor. We continue from there without revisiting the skipped suffix.</p>
 </section>
 <section id="results" class="wide">
-  <div class="copy"><h2>Results</h2>
-    <p>We use a pair of A100 80 GB GPUs for greedy decoding with TML-d24-varloop-research at three passes and its 2DSD Inkling-2-Mini VarLoop DFlash2 drafter. The same prompts run to EOS or 1,024 new tokens. Each benchmark fills its own request slots as answers finish.</p>
-    <p class="hook" id="finding"></p>
-  </div>
-  <figure id="scaling">
-    <div class="chart"><div id="plot"></div><div id="plot-key" class="legend"></div></div>
-    <figcaption id="plot-caption"></figcaption>
+  <h2>Results</h2>
+  <p>We count <b>total tokens per second (Tok/s)</b>, including prefill, refills and the final partial batch. We measure speedup over autoregressive decoding (AR) at the same concurrency on each benchmark, then average the six speedups equally.</p>
+  <p>In both comparisons, <b>RelayLoop</b> uses asynchronous verification, conditional role switching and adaptive pruning. The ablation below adds these changes one at a time.</p>
+
+  <h3 id="single-concurrency">Single-Concurrency Performance</h3>
+  <p>With one request, AR, DFlash2 and 2DSD run on one A100. SSD and RelayLoop use two A100s to work on the same sequence.</p>
+  <figure id="single-results">
+    <div class="tbl-wrap" role="region" aria-label="Single-concurrency results. Scroll horizontally to see all benchmarks." tabindex="0">
+      <table id="single-table" aria-labelledby="single-concurrency">
+        <thead>
+          <tr>
+            <th scope="col" rowspan="2">Method</th><th scope="col" rowspan="2">Metric</th>
+            <th scope="colgroup" colspan="3">Math</th><th scope="colgroup" colspan="2">Code</th>
+            <th scope="colgroup">Chat</th><th scope="colgroup">Overall</th>
+          </tr>
+          <tr>
+            <th scope="col">GSM8K</th><th scope="col">MATH-500</th><th scope="col">AIME25</th>
+            <th scope="col">HumanEval</th><th scope="col">MBPP</th><th scope="col">MT-Bench</th><th scope="col"><em>Avg.</em></th>
+          </tr>
+        </thead>
+      </table>
+    </div>
+    <figcaption id="single-note"></figcaption>
   </figure>
-  <h3>By benchmark</h3>
-  <div class="results-pickers">
-    <div class="pick"><span>Concurrent requests</span><div class="segmented" id="width" role="group" aria-label="Concurrent requests"></div></div>
-    <label class="pick" for="metric">Metric<select id="metric">
-      <option value="0">Full-concurrency decode · tok/s</option>
-      <option value="1">Total throughput · tok/s</option>
-      <option value="4">Speedup over AR · ×</option>
-      <option value="2">Tokens per round</option>
-      <option value="3">Time per round · ms</option>
-    </select></label>
-  </div>
-  <div class="tbl-wrap results-scroll" tabindex="0" role="region" aria-label="Benchmark results. Scroll horizontally for all columns."><table id="matrix"></table></div>
-  <p class="small" id="legend"></p>
-  <p id="progress" class="small"></p>
-  <div class="copy">
-    <h3>What the numbers measure</h3>
-    <p>AR, DFlash2 and 2DSD run on one GPU for one request. At higher concurrency, each runs on two independent replicas with half the slots on each. SSD and the four RelayLoop schedules use both GPUs cooperatively at every concurrency. In SSD, the verifier still executes all three core passes.</p>
-    <p>Full-concurrency decode counts only the intervals when all slots are occupied, excluding prefill. Total throughput includes prefill, refills and the final partially occupied steps. Both exclude model loading and graph capture. Speedup divides each method’s full-concurrency rate by AR’s at the same concurrency on the same benchmark.</p>
-    <p>A round spans one step for AR and DFlash2, three for 2DSD and two for SSD and the RelayLoop schedules. We count all tokens committed in that interval, including corrections and bonuses. For independent replicas, we average the two step counts. Individual blocks may overlap within a round.</p>
-    <p>These measurements cover decoding efficiency. They do not establish answer quality or token-for-token equivalence.</p>
-    <details class="table-toggle"><summary>Models, workloads and data</summary>
-      <p><a href="https://huggingface.co/thinkingmachines/TML-d24-varloop-research">Target model</a> · <a href="https://huggingface.co/minseo25/2dsd-inkling-2-mini-varloop-dflash2-drafter">DFlash2 drafter</a> · <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a></p>
-      <p id="workloads"></p>
-      <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison. They all use a precomputed table to map ready requests to batch rows and reuse CUDA graphs by batch width.</p>
-      <a href="assets/measurements.csv?v=f62fe47928" download>Download the benchmark table (CSV)</a>
-    </details>
-  </div>
+
+  <h3 id="multi-concurrency">Multi-Concurrency Performance</h3>
+  <p>Every method has <b>two A100s</b> and the same number of concurrent requests. AR, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request.</p>
+  <figure class="result-chart" id="multi-results">
+    <div class="instrument">
+      <div class="chart-head">
+        <h4>Speedup over AR + DP2</h4>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented" id="concurrency-picker" role="group" aria-label="Concurrency"></div></div>
+      </div>
+      <div class="chart-key legend"></div>
+      <div class="result-plot"></div>
+    </div>
+    <figcaption id="multi-note" aria-live="polite"></figcaption>
+  </figure>
+
+  <h3 id="ablation">Ablation Study</h3>
+  <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
+  <figure class="result-chart" id="ablation-results">
+    <div class="instrument">
+      <div class="chart-head">
+        <h4>RelayLoop throughput</h4>
+        <div class="segmented" id="benchmark-picker" role="group" aria-label="Benchmark"></div>
+      </div>
+      <div class="chart-key legend"></div>
+      <div class="result-plot"></div>
+    </div>
+    <figcaption id="ablation-note" aria-live="polite"></figcaption>
+  </figure>
 </section>
 <section class="wide" id="citation">
   <h2>BibTeX</h2>

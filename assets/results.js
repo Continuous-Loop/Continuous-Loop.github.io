@@ -1,97 +1,285 @@
 (() => {
   'use strict';
-  const {date,counts,values}=window.measurements;
-  const names=['GSM8K','MATH-500','AIME25','HumanEval','MBPP','MT-Bench','LiveCodeBench'];
-  const methods=['AR','DFlash2','2DSD','SSD','RelayLoop · lockstep','Async · fixed roles','Async + switching','Async + switching + pruning'];
-  const widths=Object.keys(values);
-  const el=id=>document.getElementById(id);
-  const mean=list=>list.length?list.reduce((a,b)=>a+b,0)/list.length:null;
-  const all=names.map((_,i)=>i);
-  const shared=cols=>all.filter(j=>cols.every(c=>values[c].every(row=>row[j]!==null)));
-  const common=shared(widths);
-  const num=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-  let width='16';
-  const totalTPS=(c,i)=>mean(common.map(j=>values[c][i][j][1]));
-  const gain=(c,i,k)=>((totalTPS(c,i)/totalTPS(c,k)-1)*100).toFixed(1);
-  const series=[
-    [4,'Lockstep','#909096','4 5'],
-    [5,'Async · fixed roles','#8b48ad',''],
-    [6,'+ Switching','#178f81',''],
-    [7,'+ Pruning','var(--brand)','']
+  const {values} = window.measurements;
+  const benchmarks = ['GSM8K', 'MATH-500', 'AIME25', 'HumanEval', 'MBPP', 'MT-Bench'];
+  const average = benchmarks.length;
+  const categories = [...benchmarks, 'Average'];
+  const concurrency = [1, 2, 4, 8, 16];
+  const ar=0, dflash=1, tree=2, ssd=3, lock=4, fixed=5, switching=6, pruning=7;
+  const methods = [ar, dflash, tree, ssd, pruning];
+  const names = ['AR', 'DFlash2', '2DSD', 'SSD', 'RelayLoop'];
+  const stages = [lock, fixed, switching, pruning];
+  const stageLabels = ['RelayLoop lockstep', 'Async · fixed roles', 'Async + switching', 'Async + switching + pruning'];
+  const el = id => document.getElementById(id);
+  const decimal = new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const fmt = n => decimal.format(n);
+  const times = n => fmt(n)+'×';
+  const withMean = a => [...a, a.reduce((x,y)=>x+y,0)/a.length];
+
+  // The second field is total throughput. Average the per-benchmark ratios
+  // independently of the rates. All three views use the same six columns.
+  const rates = {}, speedups = {};
+  for (const c of concurrency) {
+    rates[c] = values[c].map(row => withMean(benchmarks.map((_,b) => row[b][1])));
+    speedups[c] = rates[c].map(row => withMean(benchmarks.map((_,b) => row[b]/rates[c][ar][b])));
+  }
+
+  function renderTable() {
+    const table = el('single-table');
+    function cells(source, method, format) {
+      return source[method].map((value,b) => {
+        const best = value === Math.max(...methods.map(i => source[i][b]));
+        return '<td>'+(best ? '<strong>'+format(value)+'</strong>' : format(value))+'</td>';
+      }).join('');
+    }
+    methods.forEach((method,i)=>{
+      const body = table.createTBody();
+      body.innerHTML = '<tr><th scope="rowgroup" rowspan="'+(method===ar?1:2)+'">'+names[i]+'</th>'+
+        '<th scope="row">Tok/s</th>'+cells(rates[1],method,fmt)+'</tr>'+
+        (method===ar ? '' : '<tr class="speed"><th scope="row">Speedup</th>'+cells(speedups[1],method,times)+'</tr>');
+    });
+    const gains = speedups[1][pruning];
+    el('single-note').innerHTML = 'RelayLoop averages <b>'+fmt(rates[1][pruning][average])+
+      ' Tok/s</b> and <b>'+times(gains[average])+'</b> the speed of AR. Its speedup ranges from '+
+      times(gains[5])+' on MT-Bench to '+times(gains[1])+' on MATH-500.';
+  }
+  renderTable();
+
+  const barSeries = [
+    {method:tree, name:'2DSD + DP2', color:'var(--series-teal)'},
+    {method:ssd, name:'SSD', color:'var(--series-gold)'},
+    {method:dflash, name:'DFlash2 + DP2', color:'var(--series-purple)'},
+    {method:pruning, name:'RelayLoop', color:'var(--series-blue)'}
   ];
-  const ratios=series.map(([i])=>widths.map(c=>totalTPS(c,i)/totalTPS(c,1)));
-  const completed=Object.values(values).flat(2).filter(Boolean).length;
-  const max=widths.length*names.length*methods.length;
-  el('finding').innerHTML='At 16 concurrent requests, total throughput rises from '+num(totalTPS('16',4))+' tok/s with lockstep to '+num(totalTPS('16',5))+' with async and '+num(totalTPS('16',6))+' with conditional switching. With pruning we reach <b>'+num(totalTPS('16',7))+' tok/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two DFlash2 replicas on the same '+common.length+' benchmarks.';
-  el('workloads').textContent=names.map((v,i)=>v+' ('+counts[i].toLocaleString('en-US')+')').join(' · ')+'.';
-  el('plot-key').innerHTML=series.map(([,label,color,dash])=>'<span><i style="'+(dash?'border-top:2px dashed '+color:'background:'+color)+'"></i>'+label+'</span>').join('');
-  el('plot-caption').innerHTML='<b>Speedup over DFlash2.</b> At each concurrency, we divide each method’s mean total throughput (tok/s) by that of DFlash2. Both means give equal weight to '+common.map(i=>names[i]).join(', ')+'. Total time includes prefill, refills and the final partial batch. DFlash2 uses one GPU for a single request and two independent replicas otherwise. Select a request count to see its table.';
-  function chart(){
-    const parent=el('plot');
-    const W=Math.max(280,parent.clientWidth),H=W<520?270:314,left=46,right=23,top=45,bottom=H-40;
-    const lo=Math.floor((Math.min(1,...ratios.flat())-.024)*10),hi=Math.ceil((Math.max(1,...ratios.flat())+.025)*10);
-    const delta=(W-left-right)/(widths.length-1);
-    const x=j=>left+delta*j,y=r=>top+(hi-r*10)*(bottom-top)/(hi-lo);
-    const label=(x,y,v,cls='tick',anchor='middle')=>'<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+v+'</text>';
-    let svg=label(1,17,'Speedup vs. DFlash2','plot-name','start')+label(W-1,17,W<500?'Requests →':'Concurrent requests →','tick','end');
-    svg+='<rect x="'+(x(widths.indexOf(width))-16)+'" y="'+(top-12)+'" width="32" height="'+(bottom-top+22)+'" rx="6" fill="var(--brand-tint)"/>';
-    for(let tick=lo;tick<=hi;tick++){
-      const Y=y(tick/10);
-      svg+=label(left-12,Y+4,(tick/10).toFixed(1)+'×','tick','end')+
-        '<path d="M'+left+' '+Y+'H'+(W-right+8)+'" stroke="'+(tick===10?'var(--label-2)':'var(--separator)')+'" stroke-opacity="'+(tick===10?1:.52)+'" '+(tick===10?'stroke-dasharray="4 3"':'')+'/>';
+  const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const integer = n => n.toLocaleString('en-US',{maximumFractionDigits:0});
+  function multi(c) {
+    const t = rates[c], s = speedups[c];
+    const note = 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
+      '</b> the speed of AR + DP2, compared with '+times(s[dflash][average])+' for DFlash2 + DP2. '+
+      'RelayLoop delivers '+fmt(t[pruning][average])+' Tok/s on average, '+
+      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' Tok/s).';
+    return {
+      title:'Speedup at '+c+' concurrent requests', note,
+      groups: categories.map((name,b)=>({
+        name, baseline:t[ar][b],
+        points:barSeries.map(({method,name,color})=>({name,color,y:s[method][b],rate:t[method][b]}))
+      }))
+    };
+  }
+  function ablation(b) {
+    const rate = (c,m) => rates[c][m][b];
+    const change = (c,a,z) => {
+      const delta = (rate(c,z)/rate(c,a)-1)*100;
+      return (delta<0?'−':'+')+Math.abs(delta).toFixed(1)+'%';
+    };
+    const where = b===average ? 'Across the six benchmarks' : 'On '+benchmarks[b];
+    const note = where+', throughput at <b>C = 16</b> rises from '+fmt(rate(16,lock))+' Tok/s in lockstep to <b>'+
+      fmt(rate(16,pruning))+' Tok/s</b> with all three changes ('+change(16,lock,pruning)+
+      '). Adding pruning changes throughput by '+change(16,switching,pruning)+
+      ' at C = 16 and '+change(1,switching,pruning)+' at C = 1.';
+    return {
+      title:'RelayLoop total throughput · '+categories[b], note,
+      groups: stages.map((m,i)=>({
+        name:stageLabels[i], points:concurrency.map((c,j)=>({
+          name:'C = '+c, color:lineColors[j], y:rate(c,m), rate:rate(c,m)
+        }))
+      }))
+    };
+  }
+
+  // A group is the touch and keyboard target, so even narrow bars can be compared.
+  function inspectors(plot, groups, bars) {
+    const tip = plot.querySelector('.result-tip');
+    const hits = [...plot.querySelectorAll('.inspect')];
+    const hide = () => {
+      tip.hidden = true;
+      hits.forEach(hit=>hit.classList.remove('active'));
+    };
+    hits.forEach((hit,index)=>{
+      const g=groups[index];
+      const ref = bars ? '<div class="ref-row"><span>AR + DP2</span><span>1.00×</span><span>'+fmt(g.baseline)+'</span></div>' : '';
+      const rows = g.points.map(p=>'<div><span><i style="background:'+p.color+'"></i>'+p.name+
+        '</span>'+(bars?'<span>'+times(p.y)+'</span>':'')+'<span>'+fmt(p.rate)+'</span></div>').join('');
+      const content = '<b>'+g.name+'</b><div class="units"><span>'+(bars?'Method':'Concurrency')+
+        '</span>'+(bars?'<span>Speedup</span>':'')+'<span>Tok/s</span></div>'+ref+rows;
+      function show() {
+        hide();
+        hit.classList.add('active');
+        tip.innerHTML=content;
+        tip.hidden=false;
+        const box=hit.getBoundingClientRect(), root=plot.getBoundingClientRect();
+        const pos = box.left-root.left+box.width/2;
+        const x = pos < root.width/2 ? pos+18 : pos-18-tip.offsetWidth;
+        const edge=pos<root.width/2 ? box.right-root.left+6 : box.left-root.left-tip.offsetWidth-6;
+      const fits=edge>=0 && edge+tip.offsetWidth<=root.width;
+      tip.style.left = Math.max(0,Math.min(root.width-tip.offsetWidth,fits?edge:x))+'px';
+      }
+      hit.addEventListener('pointerenter',show);
+      hit.addEventListener('pointerdown',show);
+      hit.addEventListener('focus',show);
+      hit.addEventListener('blur',hide);
+      hit.addEventListener('keydown',e=>{
+        if(e.key==='Escape') hide();
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}
+        if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+          e.preventDefault();
+          hits[(index+(e.key==='ArrowRight'?1:-1)+hits.length)%hits.length].focus();
+        }
+      });
+    });
+    plot.onpointerleave=e=>{if(e.pointerType!=='touch')hide();};
+    return hide;
+  }
+
+  const text = (x,y,s,cls='',anchor='middle') =>
+    '<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+s+'</text>';
+  const axis = (x1,x2,y,cls='rule')=>'<line class="'+cls+'" x1="'+x1+'" x2="'+x2+'" y1="'+y+'" y2="'+y+'"/>';
+  function plotChart(plot,data,bars,previous) {
+    const W=plot.clientWidth, small=W<555, tiny=W<365;
+    const left=small?35:49, right=small?6:15;
+    const top=bars?16:27, bottom=top+(small?225:283);
+    const H=bottom+(bars?(small?82:37):(small?52:60));
+    const groups=data.groups;
+    // Fixed scales keep bar heights and slopes comparable when switching views.
+    const max=bars?3.5:1500, tick=bars ? .5 : 250;
+    const y=v=>bottom-(bottom-top)*v/max;
+    const span=W-left-right, band=span/groups.length;
+    const compact=W<625;
+    const first=compact?(tiny?7:14):36;
+    const last=compact?(tiny?19:32):70;
+    const x=i=>bars?left+(i+.5)*band:left+first+i*(span-first-last)/3;
+    let grid='',marks='',labels='',targets='';
+    if(!bars) grid+=text(left,12,'Tok/s','unit','start');
+    for(let v=0;v<=max;v+=tick) {
+      if(bars&&v===1)continue;
+      grid+=axis(left,W-right,y(v),v===0?'zero':'rule');
+      grid+=text(left-7,y(v)+4,bars?v.toFixed(1)+'×':integer(v),'tick','end');
     }
-    for(const [k,[,,color,dash]] of series.entries()){
-      const pts=ratios[k].map((r,j)=>x(j)+','+y(r)).join(' ');
-      svg+='<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="'+(k===3?3:2.25)+'" stroke-linejoin="round" stroke-dasharray="'+(dash||'none')+'"/>';
-      svg+=ratios[k].map((r,j)=>'<circle cx="'+x(j)+'" cy="'+y(r)+'" fill="'+color+'" stroke="var(--bg)" stroke-width="1.5" r="4.6"/>').join('');
+    const fullLabels = [['RelayLoop','lockstep'],['RelayLoop async','fixed roles'],
+      ['RelayLoop async','+ switching'],['RelayLoop async','+ switching + pruning']];
+    const shortLabels = [['Lockstep'],['Async','fixed roles'],[W<290?'Switching':'+ Switching'],[W<290?'Pruning':'+ Pruning']];
+    if (bars) {
+      const avgStart=left+band*average;
+      grid='<rect class="avg-zone" x="'+avgStart+'" y="'+(top-10)+'" width="'+band+'" height="'+
+        (bottom-top+10)+'" rx="6"/>'+grid;
+      const gap=small?1.3:Math.min(4,band*.033);
+      const width=(band*(small ? .84 : .745)-3*gap)/4;
+      groups.forEach((g,i)=>{
+        const cls=i===average?'xlabel avg':'xlabel';
+        if(small)labels+='<g transform="translate('+x(i)+' '+(bottom+13)+') rotate(-54)">'+text(0,0,g.name,cls,'end')+'</g>';
+        else labels+=text(x(i),bottom+23,g.name,cls);
+        g.points.forEach((p,j)=>{
+          const bx=x(i)+(j-1.5)*(width+gap)-width/2;
+          const h=bottom-y(p.y);
+          marks+='<rect class="bar" x="'+bx+'" width="'+width+'" height="'+h+'" y="'+y(p.y)+
+            '" rx="'+Math.min(width/4,3)+'" fill="'+p.color+'"/>';
+          if(j===3 && W>=640)labels+=text(bx+width/2,y(p.y)-7,times(p.y),'bar-value');
+        });
+      });
+      labels+=axis(left,W-right,y(1),'reference')+text(left-7,y(1)+4,'1.0×','tick baseline','end');
+    } else {
+      groups.forEach((g,i)=>{
+        const lines=(compact?shortLabels:fullLabels)[i];
+        lines.forEach((line,k)=>labels+=text(x(i),bottom+22+k*16,line,'xlabel'));
+      });
+      lineColors.forEach((color,j)=>{
+        const points=groups.map((g,i)=>x(i)+','+y(g.points[j].y)).join(' ');
+        marks+='<polyline class="curve" fill="none" stroke="'+color+'" points="'+points+'"/>';
+        groups.forEach((g,i)=>{
+          marks+='<circle class="point" r="'+(small?3.5:4.4)+'" cx="'+x(i)+'" cy="'+y(g.points[j].y)+'" fill="'+color+'"/>';
+        });
+      });
     }
-    widths.forEach((c,j)=>{
-      const tooltip=c+' concurrent request'+(c==='1'?'':'s')+' · Total throughput\nDFlash2  1.000×  ('+num(totalTPS(c,1))+' tok/s)\n'+series.map(([i],k)=>methods[i]+'  '+ratios[k][j].toFixed(3)+'×  ('+num(totalTPS(c,i))+' tok/s)').join('\n');
-      svg+=label(x(j),H-13,c,c===width?'tick selected':'tick')+
-        '<rect class="pointhit" data-c="'+c+'" x="'+(x(j)-delta/2)+'" y="'+(top-11)+'" width="'+delta+'" height="'+(H-top+10)+'" fill="transparent"><title>'+tooltip+'</title></rect>';
+    groups.forEach((g,i)=>{
+      const x0=i===0?left:(x(i-1)+x(i))/2;
+      const x1=i===groups.length-1?W-right:(x(i)+x(i+1))/2;
+      const description=g.points.map(p=>p.name+' '+(bars?times(p.y)+', ':'')+fmt(p.rate)+' Tok/s').join('. ');
+      targets+='<rect class="inspect" tabindex="0" role="img" aria-label="'+g.name+'. '+description+
+        '" x="'+x0+'" width="'+(x1-x0)+'" y="0" height="'+H+'"/>';
     });
-    parent.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Speedup over DFlash2 based on total tokens per second at 1, 2, 4, 8 and 16 concurrent requests">'+svg+'</svg>';
-    parent.querySelectorAll('[data-c]').forEach(node=>node.onclick=()=>select(node.dataset.c));
+    plot.innerHTML='<svg class="'+(tiny?'tiny':small?'small':'wide')+'" viewBox="0 0 '+W+' '+H+
+      '" role="group" aria-label="'+data.title+'">'+grid+marks+labels+targets+
+      '</svg><div class="result-tip" hidden></div>';
+    const hide=inspectors(plot,groups,bars);
+    if(!previous || reduced.matches) return hide;
+    const columns=[...plot.querySelectorAll('.bar')];
+    const values=[...plot.querySelectorAll('.bar-value')];
+    const lines=[...plot.querySelectorAll('.curve')];
+    const dots=[...plot.querySelectorAll('.point')];
+    const svg=plot.firstChild;
+    const start=performance.now();
+    function animate(now) {
+      if(!svg.isConnected)return;
+      const t=Math.min(1,Math.max(0,(now-start)/350));
+      const progress=1-(1-t)**3;
+      const height=(i,j)=>{
+        const prev=previous.groups[i].points[j].y;
+        return y(prev+(groups[i].points[j].y-prev)*progress);
+      };
+      if(bars){
+        columns.forEach((col,k)=>{
+          const h=height(Math.floor(k/4),k%4);
+          col.setAttribute('y',h);
+          col.setAttribute('height',bottom-h);
+        });
+        values.forEach((label,i)=>label.setAttribute('y',height(i,3)-7));
+      }else{
+        lines.forEach((line,j)=>{
+          const pts=groups.map((_,i)=>{
+            const h=height(i,j);
+            dots[4*j+i].setAttribute('cy',h);
+            return x(i)+','+h;
+          });
+          line.setAttribute('points',pts.join(' '));
+        });
+      }
+      if(t<1)requestAnimationFrame(animate);
+    }
+    animate(start);
+    return hide;
   }
-  function matrix(){
-    const k=+el('metric').value;
-    const covered=values[width].map(row=>all.filter(j=>row[j]!==null));
-    const sameSet=covered.every(js=>js.join()===covered[0].join());
-    const coverage=i=>covered[i].length+'/'+names.length;
-    const rows=values[width].map((row,i)=>{
-      const v=row.map((x,j)=>x===null?null:k!==4?x[k]:values[width][0][j]===null?null:x[0]/values[width][0][j][0]);
-      // As in the report, a row includes every completed benchmark for that method.
-      // A speedup mean is pending until the matching AR measurements are available.
-      const scores=covered[i].map(j=>v[j]);
-      return v.concat(scores.includes(null)?null:mean(scores));
+
+  function mount({id,picker,items,initial,load}) {
+    const root=el(id+'-results');
+    const bars=id==='multi';
+    const plot=root.querySelector('.result-plot');
+    const note=el(id+'-note');
+    const key=root.querySelector('.chart-key');
+    const series=bars?barSeries.map(p=>p.name):concurrency.map(c=>'C = '+c);
+    key.innerHTML=series.map((label,i)=>'<span><i style="--ink:'+(bars?barSeries[i].color:lineColors[i])+'"></i>'+label+'</span>').join('')+
+      (bars?'<span><i class="baseline-key"></i>AR + DP2</span>':'');
+    let current, hide, width;
+    const buttons=items.map(([value,label])=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      button.addEventListener('click',()=>select(value));
+      el(picker).append(button);
+      return button;
     });
-    const labels=names.concat(sameSet?'Mean · '+coverage(0):'Mean');
-    const best=labels.map((_,j)=>(j<names.length||sameSet)&&rows.every(r=>r[j]!==null)?(k===3?Math.min:Math.max)(...rows.map(r=>r[j])):null);
-    const fmt=v=>num(v)+(k===4?'×':'');
-    el('matrix').innerHTML='<thead><tr><th scope="col">Method</th>'+labels.map(v=>'<th class="n" scope="col">'+v+'</th>').join('')+'</tr></thead><tbody>'+
-      rows.map((r,i)=>'<tr class="'+(i>=4?'family':'')+'"><th scope="row">'+methods[i]+(sameSet?'':' <span class="coverage">'+coverage(i)+'</span>')+'</th>'+
-        r.map((v,j)=>'<td class="n'+(v!==null&&v===best[j]?' best':'')+(j===7?' mean':'')+'"'+(v===null?' aria-label="Pending"':'')+'>'+(v===null?'':fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody>';
-    const note=sameSet
-      ? 'All rows give equal weight to '+covered[0].map(j=>names[j]).join(', ')+'.'
-      : 'Each mean gives equal weight to all completed benchmarks for that method. Counts next to the methods show coverage. The chart above uses only benchmarks shared across all methods and request counts.';
-    el('legend').textContent=note+' Blue marks the '+(k===3?'shortest time':'highest value')+' in each complete benchmark column'+(sameSet?' and the mean.':'.');
-    el('progress').textContent='Snapshot · '+date+' UTC+8 · '+completed+' of '+max+' measurements complete.'+(completed<max?' Blank cells are pending.':'');
+    function select(value) {
+      buttons.forEach((button,i)=>{
+        const selected=items[i][0]===value;
+        button.classList.toggle('on',selected);
+        button.setAttribute('aria-pressed',String(selected));
+      });
+      const next=load(value);
+      width=plot.clientWidth;
+      hide=plotChart(plot,next,bars,current);
+      note.innerHTML=next.note;
+      current=next;
+    }
+    select(initial);
+    document.addEventListener('pointerdown',e=>{if(!plot.contains(e.target))hide();});
+    new ResizeObserver(()=>{
+      if(plot.clientWidth!==width && plot.clientWidth>0){
+        width=plot.clientWidth;
+        hide=plotChart(plot,current,bars);
+      }
+    }).observe(plot);
   }
-  function select(c){
-    width=c;
-    el('width').querySelectorAll('button').forEach(b=>{
-      b.classList.toggle('on',b.textContent===width);
-      b.setAttribute('aria-pressed',b.textContent===width);
-    });
-    matrix();chart();
-  }
-  widths.forEach(c=>{
-    const button=document.createElement('button');
-    button.textContent=c;
-    button.onclick=()=>select(c);
-    el('width').appendChild(button);
-  });
-  el('metric').onchange=matrix;
-  select(width);
-  new ResizeObserver(chart).observe(el('plot'));
+  mount({id:'multi',picker:'concurrency-picker',items:concurrency.slice(1).map(c=>[c,c]),initial:16,load:multi});
+  mount({id:'ablation',picker:'benchmark-picker',items:categories.map((b,i)=>[i,b]),initial:average,load:ablation});
 })();
