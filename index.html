@@ -7,10 +7,10 @@
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/continuous.css?v=2">
-  <script defer src="assets/measurements.js"></script>
+  <link rel="stylesheet" href="assets/continuous.css?v=90e9a93e66">
+  <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js"></script>
-  <script defer src="assets/results.js"></script>
+  <script defer src="assets/results.js?v=c0ddb18ca7"></script>
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -152,7 +152,7 @@
       <p><a href="https://huggingface.co/thinkingmachines/TML-d24-varloop-research">Target model</a> · <a href="https://huggingface.co/minseo25/2dsd-inkling-2-mini-varloop-dflash2-drafter">DFlash2 drafter</a> · <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a></p>
       <p id="workloads"></p>
       <p>MT-Bench uses the first turn. LiveCodeBench uses the code generation lite split. AR, plain DFlash2, 2DSD, SSD and lockstep include previously completed measurements from the same protocol. We reran all three asynchronous variants for this comparison. They all use a precomputed table to map ready requests to batch rows and reuse CUDA graphs by batch width.</p>
-      <a href="assets/measurements.csv" download>Download the benchmark table (CSV)</a>
+      <a href="assets/measurements.csv?v=f62fe47928" download>Download the benchmark table (CSV)</a>
     </details>
   </div>
 </section>

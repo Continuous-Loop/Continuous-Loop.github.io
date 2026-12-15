@@ -25,7 +25,7 @@
   el('finding').innerHTML='At 16 requests, lockstep delivers '+num(avg('16',4))+' tokens/s. Async brings that to '+num(avg('16',5))+' and conditional switching to '+num(avg('16',6))+'. With pruning we reach <b>'+num(avg('16',7))+' tokens/s</b>, '+gain('16',7,4)+'% above lockstep and '+gain('16',7,1)+'% above two plain DFlash2 replicas on the same '+common.length+' benchmarks.';
   el('workloads').textContent=names.map((v,i)=>v+' ('+counts[i].toLocaleString('en-US')+')').join(' · ')+'.';
   el('plot-key').innerHTML=series.map(([,label,color,dash])=>'<span><i style="'+(dash?'border-top:2px dashed '+color:'background:'+color)+'"></i>'+label+'</span>').join('');
-  el('plot-caption').innerHTML='<b>Decode speed relative to plain DFlash2.</b> Each point divides two equally weighted means over '+common.map(i=>names[i]).join(', ')+'. DFlash2 uses one GPU at concurrency 1 and two from concurrency 2 onward. Select a request count to see its table.';
+  el('plot-caption').innerHTML='<b>Decode speed relative to plain DFlash2.</b> For a like-for-like comparison, every point uses the same '+common.length+' benchmarks. Each point divides two equally weighted means over '+common.map(i=>names[i]).join(', ')+'. DFlash2 uses one GPU at concurrency 1 and two from concurrency 2 onward. Select a request count to see its table.';
   function chart(){
     const parent=el('plot');
     const W=Math.max(280,parent.clientWidth),H=W<520?270:314,left=46,right=23,top=45,bottom=H-40;
@@ -55,18 +55,26 @@
   }
   function matrix(){
     const k=+el('metric').value;
-    const ix=shared([width]);
-    const rows=values[width].map(row=>{
+    const covered=values[width].map(row=>all.filter(j=>row[j]!==null));
+    const sameSet=covered.every(js=>js.join()===covered[0].join());
+    const coverage=i=>covered[i].length+'/'+names.length;
+    const rows=values[width].map((row,i)=>{
       const v=row.map((x,j)=>x===null?null:k!==4?x[k]:values[width][0][j]===null?null:x[0]/values[width][0][j][0]);
-      return v.concat(mean(ix.map(j=>v[j])));
+      // As in the report, a row includes every completed benchmark for that method.
+      // A speedup mean is pending until the matching AR measurements are available.
+      const scores=covered[i].map(j=>v[j]);
+      return v.concat(scores.includes(null)?null:mean(scores));
     });
-    const labels=names.concat('Mean');
-    const best=labels.map((_,j)=>rows.every(r=>r[j]!==null)?(k===3?Math.min:Math.max)(...rows.map(r=>r[j])):null);
+    const labels=names.concat(sameSet?'Mean · '+coverage(0):'Mean');
+    const best=labels.map((_,j)=>(j<names.length||sameSet)&&rows.every(r=>r[j]!==null)?(k===3?Math.min:Math.max)(...rows.map(r=>r[j])):null);
     const fmt=v=>num(v)+(k===4?'×':'');
     el('matrix').innerHTML='<thead><tr><th scope="col">Method</th>'+labels.map(v=>'<th class="n" scope="col">'+v+'</th>').join('')+'</tr></thead><tbody>'+
-      rows.map((r,i)=>'<tr class="'+(i>=4?'family':'')+'"><th scope="row">'+methods[i]+'</th>'+
+      rows.map((r,i)=>'<tr class="'+(i>=4?'family':'')+'"><th scope="row">'+methods[i]+(sameSet?'':' <span class="coverage">'+coverage(i)+'</span>')+'</th>'+
         r.map((v,j)=>'<td class="n'+(v!==null&&v===best[j]?' best':'')+(j===7?' mean':'')+'"'+(v===null?' aria-label="Pending"':'')+'>'+(v===null?'':fmt(v))+'</td>').join('')+'</tr>').join('')+'</tbody>';
-    el('legend').textContent='Mean gives equal weight to '+ix.map(j=>names[j]).join(', ')+'. Blue marks the '+(k===3?'shortest time':'highest value')+' in each complete column.';
+    const note=sameSet
+      ? 'All rows give equal weight to '+covered[0].map(j=>names[j]).join(', ')+'.'
+      : 'Each mean gives equal weight to all completed benchmarks for that method. Counts next to the methods show coverage. The chart above uses only benchmarks shared across all methods and request counts.';
+    el('legend').textContent=note+' Blue marks the '+(k===3?'shortest time':'highest value')+' in each complete benchmark column'+(sameSet?' and the mean.':'.');
     el('progress').textContent='Snapshot · '+date+' UTC+8 · '+completed+' of '+max+' measurements complete.'+(completed<max?' Blank cells are pending.':'');
   }
   function select(c){
