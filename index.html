@@ -11,12 +11,15 @@
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js"></script>
   <script defer src="assets/results.js?v=083323dbb9"></script>
+  <link rel="stylesheet" href="assets/bottlenecks.css?v=9103a3b211">
+  <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
+  <script defer src="assets/bottlenecks.js?v=aebf51601a"></script>
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
   <div class="nav-inner">
     <a href="#top" class="brand"><img class="logo" alt="" src="assets/logo.svg">ContinuousLoop</a>
-    <a href="#lockstep">Lockstep</a><a href="#async">Async</a><a href="#switch">Role switching</a>
+    <a href="#bottlenecks">Bottlenecks</a><a href="#lockstep">Lockstep</a><a href="#async">Async</a><a href="#switch">Role switching</a>
     <a href="#pruning">Pruning</a><a href="#results">Results</a>
     <a href="relayloop/index.html">Original post ↗</a>
   </div>
@@ -33,6 +36,61 @@
   </div>
 </header>
 <main>
+<section class="wide" id="bottlenecks">
+  <div class="copy">
+    <h2>Where does a block spend its time?</h2>
+    <p>A looped model can start the next block before it finishes the current one. <a href="https://arxiv.org/abs/2610.21594">LoopAhead</a> uses early features to draft ahead and later predictions to guide the search. <a href="https://github.com/SqueezeAILab/2DSD">2DSD</a> can keep an alternative when two passes disagree. Both exploit the fact that different passes use the same weights.</p>
+    <p>That makes it possible to run the second pass of one block and the first pass of another in a single batch. But when is that batch ready?</p>
+    <h3><span class="num">01</span> The next pass waits for a new block</h3>
+    <p>On our target, six layers prepare the inputs to a twelve-layer core. After each pass in this schedule, six more layers (the coda) and the vocabulary head turn the current states into predictions.</p>
+    <p>Follow the three positions of block X on a single GPU. Its first pass finishes at time 3. To bring Y into the next batch, we first read out X, draft Y and run Y through the prelude. X can start its second pass at time 6. The same thing happens again when Z joins.</p>
+  </div>
+  <figure class="study" id="pass-wait">
+    <div class="instrument">
+      <div class="strip"><h3>Three blocks share a core</h3><span class="context">Illustration · all predictions agree</span></div>
+      <div class="lesson-canvas"></div>
+      <div class="legend lesson-key"></div>
+      <div class="playback">
+        <button type="button" class="play">Play</button>
+        <input type="range" min="0" max="14" step="0.01" value="14" aria-label="Time in the three-block schedule">
+        <output></output>
+        <button type="button" class="replay" aria-label="Replay the block schedule">↺</button>
+      </div>
+      <p class="readout"></p>
+    </div>
+    <figcaption><b>X takes 8 time units alone and 14 in this batch.</b> Start after X is drafted. A prelude takes one unit, a core pass two, a coda and head together one, and a draft one. The two extra readouts and the preparation of Y and Z cost six units. The stripes mark time that a block waits while the GPU works on another block.</figcaption>
+  </figure>
+  <div class="copy">
+    <p>Those six units buy something. By the time X commits, Y has finished two passes and Z has finished one. Once the pipeline fills, a block can finish at every step. To see whether we come out ahead, we need to count <em>everything</em> committed while the pipeline runs.</p>
+    <h3><span class="num">02</span> More tokens can still mean less throughput</h3>
+    <p>We ran plain DFlash2 and 2DSD on a single A100 with the same three-pass target and seven draft tokens per block. Plain finishes a block in one step. For 2DSD we follow three consecutive steps, the time a surviving block takes to reach its final pass. Earlier blocks can commit in the first two steps, even if the new block never reaches the third.</p>
+  </div>
+  <figure class="study" id="round-cost">
+    <div class="instrument">
+      <div class="strip"><h3>One round on a single GPU</h3>
+        <div class="load-picker"><span>Concurrency</span><div class="segmented" role="group" aria-label="Concurrent requests on one GPU"></div></div>
+      </div>
+      <div class="lesson-canvas"></div>
+      <div class="playback">
+        <button type="button" class="play">Play</button>
+        <input type="range" min="0" step="0.01" aria-label="Elapsed time in milliseconds">
+        <output></output>
+        <button type="button" class="replay" aria-label="Replay the timing comparison">↺</button>
+      </div>
+      <div class="commits"></div>
+      <p class="comparison"></p>
+    </div>
+    <figcaption><b>One clock, two schedules.</b> Select the number of concurrent requests on one GPU. Drag the cursor to compare how many tokens have been committed by the same time. Each timeline stops after one round.</figcaption>
+  </figure>
+  <div class="copy">
+    <p id="round-takeaway"></p>
+    <details class="table-toggle"><summary>How to read the timeline</summary>
+      <p>We time each stage during full-concurrency decoding. Each bar shows a mean duration. We draw the stages in execution order and group the remaining time at the end of each step. We count all tokens committed during that step, including corrections and bonuses. The mixed core runs positions at different depths in one batch.</p>
+      <p>We exclude prefill and refills. Round averages use complete one-step or three-step windows. Throughput includes all time at full concurrency, even the final steps before a refill. The values are averages across workloads, so dividing the two displayed means can give a slightly different rate.</p>
+    </details>
+    <p class="bridge">What if X could keep running while another GPU gets Y ready? That is where RelayLoop starts.</p>
+  </div>
+</section>
 <div class="video-wrap">
   <figure class="opening" id="race">
     <div class="instrument">
@@ -46,7 +104,7 @@
       <div class="playback"><button class="play" type="button">Play</button><input type="range" min="0" max="1000" value="0" aria-label="Explore lockstep and asynchronous decoding in time"><button type="button" class="replay" aria-label="Restart the schedule">↺</button></div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Same two GPUs, same two requests.</b> Start just after verification of block X. Y, Z and U are successive blocks, and the subscript identifies the request. Change the outcome above or drag the time slider. All schedules on this page illustrate dependencies in relative time. Measurements appear in <a href="#results">Results</a>.</figcaption>
+    <figcaption><b>Same two GPUs, same two requests.</b> Start just after verification of block X. Y, Z and U are successive blocks, and the subscript identifies the request. Change the outcome above or drag the time slider. This schedule uses illustrative time units. Benchmark throughput appears in <a href="#results">Results</a>.</figcaption>
   </figure>
 </div>
 <section id="lockstep">

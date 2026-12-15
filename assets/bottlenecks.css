@@ -1,0 +1,61 @@
+/* The two opening timelines share the article's controls and color tokens. */
+#bottlenecks{padding-top:52px;padding-bottom:4px}
+#bottlenecks h3 .num{color:var(--link)}
+#bottlenecks .bridge{margin-top:27px}
+#bottlenecks .table-toggle p{font-size:15px;margin-top:14px}
+.study{margin:26px 0 30px;--pass1:#2699ce;--pass2:#0872d6;--pass3:#3c4b98;--head:#b65329;--other:#94949d}
+.study figcaption{max-width:var(--measure);margin:15px auto 0}
+.study .strip{margin:0 0 15px}
+.study .context,.load-picker>span{font-size:13px;color:var(--label-2);font-weight:500;letter-spacing:0}
+.load-picker{display:flex;align-items:center;gap:11px}
+.load-picker button{min-width:37px}
+.lesson-canvas{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.lesson-canvas svg{width:100%;display:block;overflow:visible;font-family:var(--font-text);font-variant-numeric:tabular-nums;cursor:crosshair}
+.study .playback{margin-top:12px;padding-top:12px}
+.study button:focus-visible,.study input:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+.study output{font-variant-numeric:tabular-nums;font-size:13px;min-width:66px;text-align:right}
+.lesson-canvas text{fill:var(--label);font-size:13px;font-weight:500;letter-spacing:-.01em}
+.lesson-canvas .axis{fill:var(--label-2);font-size:12px;font-weight:400}
+.lesson-canvas .strong{font-weight:650;font-size:14px}
+.lesson-canvas .series-name{font-size:16px;letter-spacing:-.02em;font-weight:650}
+.lesson-canvas .bold-number{fill:var(--link);font-weight:650}
+.lesson-canvas .inside{fill:#fff;font-weight:600;font-size:12px;pointer-events:none}
+.lesson-canvas .ink{fill:var(--label);font-size:12px;pointer-events:none;font-weight:500}
+.lesson-canvas .phase{fill:var(--faint)}
+.lesson-canvas .grid{stroke:var(--separator);stroke-dasharray:3 4}
+#pass-wait .unit-grid{pointer-events:none}
+#pass-wait .unit-grid .grid{stroke:var(--other);stroke-opacity:.53}
+#pass-wait .compact-tick{font-size:9px}
+.lesson-canvas .hair{stroke:var(--separator)}
+.lesson-canvas .now{stroke:var(--label);stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none}
+.lesson-canvas .tip{fill:var(--label);pointer-events:none}
+.lesson-canvas [data-tip]:hover{stroke:var(--label);stroke-width:1.2}
+.lesson-key{margin:12px 0 0;gap:7px 15px;justify-content:center}
+.lesson-key i{background:var(--ink);width:10px;height:10px;border-radius:3px}
+.lesson-key i.hatch{background:repeating-linear-gradient(135deg,var(--fill) 0 4px,var(--other) 4px 5px)}
+.study .readout{min-height:2.9em}
+.study .commits{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:13px;font-size:13px;color:var(--label-2);font-variant-numeric:tabular-nums}
+.study .commits b{color:var(--label);font-weight:600}
+.study .comparison{background:var(--fill);padding:13px 15px;border-radius:11px;margin:14px 0 0;font-size:15px;line-height:1.45}
+.study .comparison b{color:var(--link);font-weight:650}
+.lesson-tooltip{position:absolute;z-index:2;pointer-events:none;background:var(--tooltip-bg);color:white;font-size:12px;font-weight:500;line-height:1.45;padding:6px 9px;max-width:min(270px,95%);border-radius:7px;box-shadow:0 3px 15px rgba(0,0,0,.14)}
+@media(max-width:720px){
+ #bottlenecks{padding-top:34px}
+ .study .context,.load-picker>span{font-size:12px}
+ .study .strip{gap:7px}
+ .study .load-picker{width:100%;gap:8px}
+ .study .load-picker .segmented{width:auto;flex:1}
+ .study .load-picker .segmented button{min-width:23px;padding:6px 5px}
+ .study .readout{min-height:5.5em}
+ .study .comparison{font-size:14px;padding:11px}
+ .lesson-key{justify-content:flex-start;gap:5px 10px}
+ .lesson-canvas .axis{font-size:11px}
+ .lesson-canvas text,.lesson-canvas .ink{font-size:11.5px}
+ .lesson-canvas .strong{font-size:12px}
+ .lesson-canvas .series-name{font-size:14px}
+ .lesson-canvas .inside{font-size:10.5px}
+ .study output{font-size:12px;min-width:53px}
+ .study .commits{font-size:12px}
+}
+@media(max-width:370px){.study .load-picker>span{max-width:72px;line-height:1.25}}
+@media(prefers-color-scheme:dark){.study{--pass1:#3196bb;--pass2:#1970c9;--pass3:#595dba;--head:#b55a32}}
