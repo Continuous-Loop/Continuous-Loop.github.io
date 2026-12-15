@@ -218,6 +218,154 @@
     }};
   }
 
+  function dualGpuLegend(el){
+    const swatch=color=>'<i style="--ink:var('+color+')"></i>';
+    el.closest('figure').querySelector('.lesson-key').innerHTML=key.slice(0,-2).map(k=>
+      '<span>'+swatch(ink[k])+names[k]+'</span>').join('')+
+      '<span>'+swatch('--review')+preVerify+'</span><span>'+swatch(ink.tail)+finalVerify+'</span>'+
+      '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Waiting</span>';
+  }
+
+  // One verifier lane and two request lanes sharing a single producer GPU.
+  // All stage widths are in drawing units, shared with the role-switching figure.
+  const scenarios=['Both hit','One miss','Both miss'];
+  function batchSchedule(misses,lockstep){
+    const {draft,pre,pass,readout}=dualGpuStageWidths;
+    const widths={draft,pre,core1:pass,core2:pass,core3:pass,review:readout,tail:readout,ship:5,write:4};
+    const stages=[],cursor=[0,0,0],requests=[1,2];
+    const current=['',misses===2?'Y₁′':'Y₁',misses?'Y₂′':'Y₂'];
+    const next=['','Z₁','Z₂'];
+    function run(lane,block,...kinds){
+      for(const kind of kinds){
+        const from=cursor[lane],to=from+widths[kind];
+        stages.push({lane,block,kind,from,to});
+        cursor[lane]=to;
+      }
+    }
+    function wait(lane,to,reason){
+      if(cursor[lane]<to)stages.push({lane,block:'',kind:'wait',from:cursor[lane],to,reason});
+      cursor[lane]=Math.max(cursor[lane],to);
+    }
+    const write=()=>requests.forEach(r=>run(r,'','write'));
+    const prepare=(r,block)=>run(r,block,'draft','pre','core1');
+    // Lockstep repairs before handing off. With no hits, async also needs a
+    // recovery step on B before A has any work.
+    const recoverFirst=misses>0&&(lockstep||misses===2);
+    if(recoverFirst){
+      write();
+      if(misses===2)prepare(1,current[1]);
+      prepare(2,current[2]);
+      wait(1,cursor[2],'Y₁ is ready and waits for Y₂′');
+      wait(0,cursor[2],misses===2?'Waiting for both rebuilds':'Waiting for Y₂′');
+    }
+    function verify(batch,ids,writeBack){
+      const group=batch.map(r=>ids[r]).join(' + ');
+      run(0,group,'ship','core2','core3','tail');
+      for(const r of batch)run(r,ids[r],'ship');
+      if(batch.length===1)wait(2,cursor[1],'B hands Y₁ to A');
+      if(writeBack)write();
+      for(const r of batch)run(r,ids[r],'review');
+      if(batch.length===1)wait(2,cursor[1],'B needs the starting token for Z₁ to batch both drafts');
+      return {group,at:cursor[0],draftAt:cursor[1]};
+    }
+    const partial=!lockstep&&misses===1;
+    const first=verify(partial?[1]:requests,current,!(lockstep&&recoverFirst));
+    if(partial)next[2]=current[2];
+    for(const r of requests){
+      prepare(r,next[r]);
+      wait(r,first.at,'Waiting for A to finish verification');
+    }
+    // Hold the scale fixed across all three examples. Assume subsequent
+    // predictions hit, so Z₁ can join Y₂′ when only the first request hit.
+    const end=widths.write+draft+pre+pass+widths.ship+2*pass+readout;
+    if(first.at<end){
+      verify(requests,next,true);
+      prepare(1,'U₁');
+      prepare(2,partial?'Z₂':'U₂');
+    }
+    return {stages,first,end};
+  }
+
+  function batchTimeline(el,W,scenario){
+    const misses=scenarios.indexOf(scenario);
+    const lock=batchSchedule(misses,true),async=batchSchedule(misses,false);
+    const end=lock.end,narrow=W<560,tiny=W<355;
+    const L=tiny?57:narrow?70:87,R=W-3,x=t=>L+(R-L)*t/end;
+    const h=narrow?27:31,pitch=3*h+70;
+    const ranges=[],notes=[],stops=[];
+    let base='',work='',overlay='';
+    dualGpuLegend(el);
+    const phases={...names,review:preVerify,tail:finalVerify,ship:'Handoff',write:'Write back context'};
+    for(const [i,schedule] of [lock,async].entries()){
+      const {first,stages}=schedule,top=i*pitch,title=i?'Async':'Lockstep';
+      const y=[top+34,top+34+h+8,top+34+2*h+10],bottom=y[2]+h;
+      base+=txt(0,top+16,title,'series-name');
+      base+=txt(0,y[0]+h/2+4,'GPU A','strong')+txt(0,(y[1]+y[2]+h)/2+4,'GPU B','strong');
+      for(const r of [1,2])base+=txt(L-6,y[r]+h/2+4,'R'+r,'axis','end');
+      for(const yy of y)base+=track(L,yy,R-L,h);
+      if(i===0)base+=line(0,bottom+11,W,bottom+11,'hair');
+      ranges.push([y[0]-5,bottom+3]);
+      for(const {lane,kind,from,to,block,reason} of stages){
+        if(from>=end)continue;
+        const left=x(from),width=x(Math.min(to,end))-left;
+        const k=kind==='ship'||kind==='write'?'other':kind;
+        const device=lane?'GPU B · Request '+lane:'GPU A';
+        const tip=title+' · '+device+' · '+(block?block+' · ':'')+(reason||phases[kind]);
+        const color=k==='review'?'var(--review)':fill(k,'batch-policy');
+        work+=rect(left,y[lane],width,h,color,tip,k==='other'||k==='wait'?0:2.8)
+          .replace('<rect ','<rect data-stage="'+kind+'" data-lane="'+lane+'" data-block="'+block+'" ');
+        const mid=left+width/2,cy=y[lane]+h/2;
+        if(k==='wait'){
+          const label=lane===0?(misses===2?'Waiting for both':'Waiting for Y₂′'):lane===1?'Y₁ ready':'';
+          if(label&&width>label.length*(narrow?5:6.5)+4)work+=txt(mid,cy,label,'wait-id','middle');
+        }else if(k!=='other'&&block){
+          const cls='block-id'+(k==='tail'||k==='review'?' on-orange':'');
+          if(block.includes(' + ')&&width<(narrow?44:57)){
+            const [a,b]=block.split(' + ');
+            work+=txt(mid,cy-6,a,cls,'middle')+txt(mid,cy+6,b,cls,'middle');
+          }else{
+            work+=txt(mid,cy,block,cls,'middle');
+          }
+        }
+      }
+      const edge=x(first.at);
+      const caption=first.group+' verified';
+      const tag=first.at<end&&edge-L<107?'start':'end';
+      overlay+='<g class="verified" data-at="'+first.at+'">'+
+        txt(edge+(tag==='start'?5:-5),top+16,caption,'bold-number',tag)+
+        line(edge,top+10,edge,y[0]+h,'finish-edge')+'</g>';
+    }
+    const axisY=2*pitch-5;
+    base+=line(L,axisY,R-98,axisY,'hair')+txt(R,axisY+4,'Relative time →','axis','end');
+    const repairEnd=lock.stages.find(s=>s.kind==='ship').from;
+    if(misses===1){
+      notes.push([0,'Only Y₁ is ready.','In lockstep, A waits for B to rebuild Y₂′. In async, A starts on Y₁ while B runs Pre-verify on it.'],
+        [async.first.draftAt,'One draft batch on B.','Request 1 looks ahead to Z₁. Request 2 restarts from its confirmed token. B runs both through Pre-Loop and Loop 1 together.'],
+        [repairEnd,'Lockstep hands off both blocks.','A can now start on Y₁ and Y₂′ together. In async, A is already finishing Y₁.'],
+        [async.first.at,'Y₁ finishes first in async.','Its prediction for Z₁ holds. A takes Z₁ and Y₂′ together, while lockstep is still verifying Y₁ and Y₂′.'],
+        [end,'The two batches now differ.','Lockstep has verified Y₁ and Y₂′ together. Async finished Y₁ earlier and is still verifying Y₂′ alongside Z₁.']);
+      for(const at of [async.first.draftAt,repairEnd,async.first.at])stops.push({at,ms:1250});
+    }else if(misses===2){
+      notes.push([0,'Neither block is ready.','B rebuilds both blocks from their confirmed prefixes. Neither schedule has work for A yet.'],
+        [repairEnd,'Both rebuilds are ready.','A can start Loop 2 for both requests. There was no verification to overlap with recovery.']);
+    }else{
+      notes.push([0,'Both blocks are ready.','A verifies Y₁ and Y₂ together in both schedules. B uses their Loop 1 outputs to prepare Z₁ and Z₂.'],
+        [lock.first.at,'Both requests advance together.','Z₁ and Z₂ are ready for A at the same time in both schedules.']);
+    }
+    const view=paint(el,W,pitch*2+4,L,R,end,base,work,ranges,
+      'Lockstep and async on the same time axis. '+notes.map(n=>n[2]).join(' '),overlay);
+    const marks=el.querySelectorAll('.verified'),cursor=el.querySelector('[data-cursor]');
+    const readout=el.closest('figure').querySelector('.readout');
+    let last;
+    return {...view,unit:'units',stops,label:()=>last[1],update(t){
+      view.update(t);
+      cursor.setAttribute('visibility',t===end?'hidden':'visible');
+      marks.forEach(m=>m.setAttribute('visibility',t>=+m.dataset.at?'visible':'hidden'));
+      const note=notes.findLast(([at])=>t>=at);
+      if(note!==last){readout.innerHTML='<b>'+note[1]+'</b> '+note[2];last=note;}
+    }};
+  }
+
   // One continuous illustration. Reference: GSM8K, C=16, adaptive steps 25–28.
   // Compute widths are shared. Only exposed handoffs, dispatch and readback
   // use schematic spacing. All lengths below are drawing units, not ms.
@@ -283,11 +431,7 @@
     const x=t=>L+scale*(t-origin);
     const top=42,h=narrow?32:40,gap=24,bottom=top+h*2+gap;
     const decisionY=bottom+36;
-    const swatch=color=>'<i style="--ink:var('+color+')"></i>';
-    panel.querySelector('.lesson-key').innerHTML=key.slice(0,-2).map(k=>
-      '<span>'+swatch(ink[k])+names[k]+'</span>').join('')+
-      '<span>'+swatch('--review')+preVerify+'</span><span>'+swatch(ink.tail)+finalVerify+'</span>'+
-      '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Waiting</span>';
+    dualGpuLegend(el);
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
     let work='',overlay='';
     for(const gpu of [0,1]){
@@ -371,12 +515,12 @@
     }};
   }
 
-  function player(id,layout,seconds){
+  function player(id,layout,seconds,choices=Object.keys(metrics),initial=choices[0]){
     const fig=document.getElementById(id),el=fig.querySelector('.lesson-canvas');
     const play=fig.querySelector('.play'),range=fig.querySelector('input'),clock=fig.querySelector('output');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     const picker=fig.querySelector('.segmented');
-    let c='1',view,t=0,frame=0,epoch=0,started=false,drag=null,held=Infinity;
+    let c=initial,view,t=0,frame=0,epoch=0,started=false,drag=null,held=Infinity;
     function seek(next,hold=Infinity){
       t=clamp(next,0,view.end);
       held=hold;
@@ -435,15 +579,16 @@
       seek(atEnd?view.end:t,held);
     }
     if(picker){
-      for(const width of Object.keys(metrics)){
+      for(const option of choices){
         const b=document.createElement('button');
-        b.type='button';b.textContent=width;b.dataset.width=width;
-        b.classList.toggle('on',width===c);
-        b.setAttribute('aria-pressed',String(width===c));
+        b.type='button';b.textContent=option;
+        if(layout===measured)b.dataset.width=option;
+        b.classList.toggle('on',option===c);
+        b.setAttribute('aria-pressed',String(option===c));
         b.onclick=()=>{
-          if(width===c)return;
+          if(option===c)return;
           const running=!!frame;
-          pause();c=width;
+          pause();c=option;
           for(const node of picker.children){
             node.classList.toggle('on',node===b);
             node.setAttribute('aria-pressed',String(node===b));
@@ -499,6 +644,7 @@
   }
   player('pass-wait',example,14);
   player('round-cost',measured,13);
+  player('batch-policy',batchTimeline,10,scenarios,'One miss');
   player('handoff',roleTimeline,11);
   const factor=(c,k)=>(metrics[c]['2dsd'][k]/metrics[c].plain[k]).toFixed(2);
   const high=Math.max(...Object.keys(metrics).map(Number));

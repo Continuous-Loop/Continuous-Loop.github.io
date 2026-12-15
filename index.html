@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ContinuousLoop</title>
-  <meta name="description" content="How conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
+  <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
   <link rel="stylesheet" href="assets/continuous.css?v=3b64eec142">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=1a5eafe4ef"></script>
+  <script defer src="assets/results.js?v=398b54813f"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
-  <script defer src="assets/bottlenecks.js?v=e128e170e1"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=1bf77ced0d">
+  <script defer src="assets/bottlenecks.js?v=35e7d5ab5d"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=057f64f913">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
   <div class="nav-inner">
     <a href="#top" class="brand"><img class="logo" alt="" src="assets/logo.svg">ContinuousLoop</a>
-    <a href="#bottlenecks">Motivation</a><a href="#switch">Role switching</a>
+    <a href="#bottlenecks">Motivation</a><a href="#async">Lockstep vs. async</a><a href="#switch">Role switching</a>
     <a href="#pruning">Pruning</a><a href="#results">Results</a>
     <a href="relayloop/index.html">Original post ↗</a>
   </div>
@@ -87,10 +87,40 @@
     <p id="round-takeaway"></p>
   </div>
 </section>
+<section id="async" class="wide">
+  <div class="copy">
+    <h2>Should one miss stall the whole batch?</h2>
+    <p>RelayLoop puts the next block on a second GPU. While GPU A finishes Loops 2 and 3 of X, GPU B reads the output of Loop 1. This early check, <b>Pre-verify</b>, predicts how many drafts will be accepted and which token comes next. B uses that prediction to draft Y and run it through Pre-Loop and Loop 1.</p>
+    <p>Now follow two requests. GPU A runs <b>Final-verify</b> on X for each request. For request 1, the two checks agree on both the length and the next token, so <b>Y₁ is ready</b> for Loop 2. For request 2, B started Y₂ from the wrong token. It must rebuild that block as <b>Y₂′</b> from the confirmed prefix.</p>
+    <p><b>Lockstep</b> waits for Y₂′, then sends both blocks to A together. <b>Async</b> sends Y₁ immediately. While A verifies Y₁, B can draft its successor Z₁ and rebuild Y₂′ in a single batch.</p>
+  </div>
+  <figure id="batch-policy" class="study">
+    <div class="instrument">
+      <div class="strip">
+        <h3>Two requests, one verifier</h3>
+        <div class="segmented" role="group" aria-label="Pre-verify predictions for X"></div>
+      </div>
+      <div class="lesson-canvas"></div>
+      <div class="legend lesson-key"></div>
+      <div class="playback">
+        <button class="play" type="button">Play</button>
+        <input type="range" min="0" step="any" aria-label="Relative time in both schedules">
+        <output hidden></output>
+        <button type="button" class="replay" aria-label="Replay lockstep and async together">↺</button>
+      </div>
+      <p class="readout"></p>
+    </div>
+    <figcaption><b>Start just after Final-verify of X.</b> GPU B has one row per request. Matching stages aligned across its rows run in one batch. Stripes show waiting. A prime (′) marks a rebuilt block. Later predictions all hit, so Z₁ can join Y₂′ for verification in the one-miss example.</figcaption>
+  </figure>
+  <div class="copy">
+    <p>Async trades a smaller verification batch for an earlier start. If both predictions miss, A still has to wait. If both hit, the schedules agree. The gain comes when <em>some</em> requests are ready and others need another draft.</p>
+    <p id="async-takeaway"></p>
+  </div>
+</section>
 <section id="switch" class="wide">
   <div class="copy">
     <h2>When should the GPUs switch roles?</h2>
-    <p>We can keep X moving by preparing Y on a second GPU. While GPU A runs Loops 2 and 3 of X, GPU B uses the output of X’s first loop to predict how many tokens will be accepted and which token comes next. This is Pre-verify. B drafts Y from that prediction and runs Pre-Loop and Loop 1.</p>
+    <p>Async lets A take any ready request, but the GPUs still have fixed roles. If B finishes Loop 1 of Y while A is still verifying X, B waits. Could B start Loop 2 itself?</p>
     <p><b>Who runs Loop 2 of Y?</b> ContinuousLoop decides as soon as B finishes Loop 1.</p>
     <p><b>Loop 1 first.</b> If A is still verifying X, B starts Loop 2 of Y immediately. Once A finishes X, it runs Pre-verify on Y and drafts Z. The GPUs switch roles.</p>
     <p><b>Final-verify first.</b> If A has already finished X, it takes Y for Loop 2. B keeps drafting. Both GPUs keep their roles.</p>

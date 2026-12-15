@@ -1,11 +1,17 @@
 #switch .study{margin-block:30px 38px}
-#handoff{--review:#ffd594}
+:is(#handoff,#batch-policy){--review:#ffd594}
+#batch-policy .verified,#batch-policy .wait-id{pointer-events:none}
+#batch-policy .finish-edge{stroke:var(--link);stroke-width:1.5}
+#batch-policy .wait-id{fill:var(--label);font-weight:550;font-size:12px;dominant-baseline:central;paint-order:stroke;stroke:var(--fill);stroke-width:3px}
+@media(max-width:560px){
+  #batch-policy .wait-id,#batch-policy .verified text{font-size:10.5px}
+}
 /* Every module has the same visual divider, with no extra time between passes. */
-#handoff rect[data-stage]{stroke:var(--bg);stroke-width:1.35}
-#handoff rect[data-stage]:hover{filter:brightness(.92)}
-#handoff .block-id{fill:#fff;font-weight:650;font-size:13px;dominant-baseline:central}
-#handoff .block-id.on-orange{fill:#352000}
-#handoff .block-id,#handoff .handoff-mark,#handoff .boundary{pointer-events:none}
+:is(#handoff,#batch-policy) rect[data-stage]{stroke:var(--bg);stroke-width:1.35}
+:is(#handoff,#batch-policy) rect[data-stage]:hover{filter:brightness(.92)}
+:is(#handoff,#batch-policy) .block-id{fill:#fff;font-weight:650;font-size:13px;dominant-baseline:central}
+:is(#handoff,#batch-policy) .block-id.on-orange{fill:#352000}
+:is(#handoff,#batch-policy) .block-id,#handoff .handoff-mark,#handoff .boundary{pointer-events:none}
 #handoff .handoff-mark{color:var(--link)}
 #handoff .handoff-mark.keep{color:var(--label)}
 #handoff .pending{visibility:hidden}
@@ -13,16 +19,16 @@
 #handoff .decision-pin{stroke:currentColor;stroke-width:1.15;fill:none}
 #handoff .action{font-size:13px;fill:currentColor;font-weight:650}
 #handoff .order{font-size:12px;fill:var(--label-2)}
-#handoff .playback output{display:none}
+:is(#handoff,#batch-policy) .playback output{display:none}
 @media(max-width:640px){
-  #handoff rect[data-stage]{stroke-width:.7}
+  :is(#handoff,#batch-policy) rect[data-stage]{stroke-width:.7}
   #handoff .guide{stroke-width:1}
-  #handoff .block-id,#handoff .action,#handoff .order{font-size:11px}
+  :is(#handoff,#batch-policy) .block-id,#handoff .action,#handoff .order{font-size:11px}
 }
 @media(max-width:455px){
-  #handoff .block-id,#handoff .action,#handoff .order{font-size:10px}
+  :is(#handoff,#batch-policy) .block-id,#handoff .action,#handoff .order{font-size:10px}
   #handoff .guide{stroke-width:.85}
 }
 @media(max-width:365px){
-  #handoff .block-id,#handoff .action,#handoff .order{font-size:9px}
+  :is(#handoff,#batch-policy) .block-id,#handoff .action,#handoff .order{font-size:9px}
 }

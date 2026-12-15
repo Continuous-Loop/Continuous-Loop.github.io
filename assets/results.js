@@ -24,6 +24,11 @@
     speedups[c] = rates[c].map(row => withMean(benchmarks.map((_,b) => row[b]/rates[c][ar][b])));
   }
 
+  const lockRate = rates[8][lock][average], asyncRate = rates[8][fixed][average];
+  el('async-takeaway').innerHTML = 'At eight concurrent requests, async raises average total throughput across our six benchmarks from <b>'+
+    fmt(lockRate)+' to '+fmt(asyncRate)+' Tok/s</b> (+'+((asyncRate/lockRate-1)*100).toFixed(1)+
+    '%). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
+
   function renderTable() {
     const table = el('single-table');
     function cells(source, method, format) {
