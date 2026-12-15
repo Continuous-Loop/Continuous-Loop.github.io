@@ -206,61 +206,24 @@
     }};
   }
 
-  // [block, physical GPU, job, start/end pairs]. The window opens on X:
-  // A is in pass 2 when B begins the shallow coda. Both lanes share this origin.
-  // Separate near-coincident edges so pass 3 and pass 1 don't look synchronized.
+  // [block, physical GPU, job, start, successive stage boundaries].
+  // Start with X's second pass and shallow review. End at A's verdict on U,
+  // with B already in pass 2 of V. Only a dependency wait interrupts the work.
   const handoffJobs=[
-    ['X',0,'verify', 0, 5.2, 5.9, 17.3, 17.3, 21.2, 21.2, 22.2],
-    ['Y',0,'verify', 24.9, 37.4, 37.5, 51.9, 51.9, 55.8, 55.8, 56.7],
-    ['Z',0,'review', 57.7, 63.5, 63.5, 64.3],
-    ['U',0,'draft', 64.5, 67.8, 67.8, 72.6, 72.6, 82.1],
-    ['U',0,'verify', 82.5, 95, 95.7, 105.6, 105.6, 113, 113, 113.9],
-    ['X',1,'review', 0, 5.5, 5.5, 6.3],
-    ['Y',1,'draft', 6.5, 9.7, 9.7, 14.6, 14.6, 24.2],
-    ['Y',1,'review', 25.3, 31, 31, 31.9],
-    ['Z',1,'draft', 32, 35.3, 35.3, 40.2, 40.2, 49.7],
-    ['Z',1,'verify', 50.1, 62.6, 63.4, 75.8, 75.8, 81.6, 81.6, 82.5],
-    ['U',1,'review', 83.6, 89.1, 89.1, 90],
-    ['V',1,'draft', 90.1, 93.4, 93.4, 98.2, 98.2, 107.8],
-    ['V',1,'verify', 108.2, 120.8, 121.6, 134.1, 134.1, 139.8, 139.8, 140.7]
+    ['X',0,'verify', 0, 5.2, 17.3, 21.2, 22.2],
+    ['Y',0,'verify', 24.2, 37.4, 51.9, 55.8, 56.7],
+    ['Z',0,'review', 56.7, 63.5, 64.3],
+    ['U',0,'draft', 64.3, 67.8, 72.6, 82.1],
+    ['U',0,'verify', 82.1, 95, 105.6, 113, 113.9],
+    ['X',1,'review', 0, 5.5, 6.3],
+    ['Y',1,'draft', 6.3, 9.7, 14.6, 24.2],
+    ['Y',1,'review', 24.2, 31, 31.9],
+    ['Z',1,'draft', 31.9, 35.3, 40.2, 49.7],
+    ['Z',1,'verify', 49.7, 62.6, 75.8, 81.6, 82.5],
+    ['U',1,'review', 82.5, 89.1, 90],
+    ['V',1,'draft', 90, 93.4, 98.2, 107.8],
+    ['V',1,'verify', 107.8, 120.8]
   ];
-  // Only the exposed portions of transfers and state updates can occupy a lane.
-  // Merge concurrent work, then separate those spans from a dependency wait.
-  const handoffOther=[
-    [
-      [5.236,5.525], [5.253,5.868], [23.663,24.038], [24.324,24.852],
-      [37.426,37.681], [56.829,57.171], [57.507,57.614], [64.526,64.716],
-      [82.359,82.424], [82.36,82.797], [95.059,95.359], [95.074,95.688],
-      [114.012,114.34]
-    ],
-    [
-      [6.456,6.653], [24.417,24.48], [24.419,24.772], [24.504,25.109],
-      [25.122,25.202], [32.035,37.692], [49.918,50.35], [49.92,49.996],
-      [62.661,62.949], [62.685,63.298], [82.654,82.987], [83.453,83.571],
-      [90.13,90.314], [108.049,108.463], [108.051,108.123], [120.924,121.532]
-    ]
-  ];
-  function handoffGaps(lane,gpu,waits){
-    const occupied=[];
-    for(const row of lane){
-      const times=row.slice(3);
-      for(let i=0;i<times.length;i+=2)occupied.push([times[i],times[i+1]]);
-    }
-    const extra=handoffOther[gpu];
-    const edges=[...new Set([...occupied,...extra,...waits].flat())].sort((a,b)=>a-b);
-    const out=[];
-    for(let i=1;i<edges.length;i++){
-      const a=edges[i-1],b=edges[i];
-      const spans=([l,r])=>l<=a&&r>=b;
-      if(occupied.some(spans))continue;
-      // Apart from explicit stalls, short gaps are scheduling and handoff costs.
-      const type=waits.some(spans)&&!extra.some(spans)?'wait':'other';
-      const prev=out.at(-1);
-      if(prev&&prev[0]===type&&prev[2]===a)prev[2]=b;
-      else out.push([type,a,b]);
-    }
-    return out;
-  }
   function roleTimeline(el,W){
     const panel=el.closest('figure');
     const sequence={
@@ -271,15 +234,15 @@
     const jobs={draft:'Draft',review:'Review',verify:'Verify'};
     const short={draft:'Draft',review:'Rev',verify:'Verify'};
     const get=(id,job)=>handoffJobs.find(r=>r[0]===id&&r[2]===job);
-    const end=get('V','verify').at(-1);
+    const end=get('U','verify').at(-1);
     const narrow=W<580,tiny=W<400;
     const L=tiny?42:narrow?52:64,R=W-4;
-    const x=t=>L+(R-L)*t/end;
+    const x=t=>L+(R-L)*Math.min(t,end)/end;
     const top=53,h=narrow?31:39,gap=16,bottom=top+h*2+gap;
     const decisionY=bottom+57;
-    panel.querySelector('.lesson-key').innerHTML=[...key.slice(0,-1),'other','wait'].map(k=>{
+    panel.querySelector('.lesson-key').innerHTML=key.map(k=>{
       if(k==='wait')return '<span><i class="hatch"></i>Wait</span>';
-      const label=k==='other'?'Other':names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
+      const label=names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
       return '<span><i style="--ink:var('+ink[k]+')"></i>'+label+'</span>';
     }).join('');
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
@@ -288,15 +251,11 @@
       const y=top+gpu*(h+gap);
       const lane=handoffJobs.filter(r=>r[1]===gpu);
       ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong');
-      // A has a verdict on X before B has finished Y. Later decisions switch.
-      const waits=gpu===0?[[get('X','verify').at(-1),get('Y','draft').at(-1)]]:[];
-      const gaps=handoffGaps(lane,gpu,waits);
-      const first=Math.min(lane[0][3],gaps[0][1]),last=Math.max(lane.at(-1).at(-1),gaps.at(-1)[2]);
-      ground+=track(x(first),y,x(last)-x(first),h);
-      for(const [k,a,b] of gaps){
-        const tip=(gpu?'GPU B':'GPU A')+(k==='wait'?' · Wait for Y’s first pass':' · Other');
-        const bar=rect(x(a),y,x(b)-x(a),h,fill(k,'handoff'),tip,0);
-        work+=bar.replace('<rect ','<rect data-stage="'+k+'" ');
+      ground+=track(L,y,R-L,h);
+      if(gpu===0){
+        const a=x(get('X','verify').at(-1)),b=x(get('Y','draft').at(-1));
+        const bar=rect(a,y,b-a,h,fill('wait','handoff'),'GPU A · Wait for Y’s first pass',0);
+        work+=bar.replace('<rect ','<rect data-stage="wait" ');
       }
       for(const [id,,job,...times] of lane){
         const a=x(times[0]),b=x(times.at(-1)),room=b-a;
@@ -304,8 +263,8 @@
         const text=room>=label.length*6.5+3?label:
           room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'&&id!=='X'?'':id;
         if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
-        for(const [i,k] of sequence[job].entries()){
-          const left=x(times[i*2]),width=x(times[i*2+1])-left;
+        for(const [i,k] of sequence[job].slice(0,times.length-1).entries()){
+          const left=x(times[i]),width=x(times[i+1])-left;
           const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+names[k];
           const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
@@ -321,12 +280,12 @@
       return {id,first:draft.at(-1),swap:draft[1]===verifier,verifier:verifier?'B':'A'};
     });
     for(const {id,first,swap,verifier} of turns){
-      const cx=x(first),cls=swap?'switch':'keep';
+      const cx=x(first),labelX=Math.min(cx,W-(tiny?17:24)),cls=swap?'switch':'keep';
       overlay+='<g class="handoff-mark '+cls+'" data-at="'+first+'">'+
         line(cx,top+h+1,cx,top+h+gap-1,'decision-pin')+
         line(cx,bottom+21,cx,decisionY-15,'decision-pin')+
-        txt(cx,decisionY,swap?'Switch':'Keep','action','middle')+
-        txt(cx,decisionY+17,tiny?verifier:'GPU '+verifier,'next-gpu','middle')+'</g>';
+        txt(labelX,decisionY,swap?'Switch':'Keep','action','middle')+
+        txt(labelX,decisionY+17,tiny?verifier:'GPU '+verifier,'next-gpu','middle')+'</g>';
     }
     ground+=txt(0,decisionY+17,'Verifier','axis','start');
     const view=paint(el,W,decisionY+24,L,R,end,ground,work,[[top-4,bottom+4]],
@@ -338,7 +297,7 @@
       [turns[2].first,'Switch to B.','B finishes pass 1 of Z before A has the verdict on Y. B starts pass 2 of Z. A takes over drafting once Y is settled.'],
       [turns[3].first,'Switch to A.','B has finished pass 3 of Z, but its verdict is still pending. A starts pass 2 of U.'],
       [end,'Switch to B.','B finishes pass 1 of V while A is still reading out U. B keeps V and starts pass 2.'],
-      [Infinity,'One keep, three switches.','A verifies X and Y. Verification then moves to B for Z, back to A for U, and to B for V.']
+      [Infinity,'One keep, three switches.','A verifies X and Y, then B verifies Z. As A finishes U, B starts pass 2 of V.']
     ];
     const note=panel.querySelector('.readout');
     const step=t=>steps.find(row=>t<row[0]);
