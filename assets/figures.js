@@ -59,30 +59,6 @@
     };
     return {tracks,end,message,description:'Two schedules after the previous block. '+(hit?'Only request 2 needs a rebuild.':none?'Both requests need rebuilding.':'Both requests are ready.')};
   }
-  function handoff(choice){
-    const swap=choice==='swap',a=lane(),b=lane();
-    const verdict=put(a,0,swap?verify:[['two',3.25],['three',3.35],['c',2.15],['h',1.05]],'Verify X₁ + X₂');
-    const reviewed=put(b,0,review,'Review X');
-    const first=put(b,reviewed,draft,'Draft Y₁ + Y₂');
-    const early=Math.min(verdict,first),late=Math.max(verdict,first);
-    const f=swap?b:a, d=swap?a:b;
-    if(!swap)wait(a,verdict,first);
-    const second=put(f,first,[['two',4.6]],swap?'Y₁ + Y₂':'Y₁');
-    const done=put(f,second,verify.slice(1),'Verify Y₁');
-    const r=put(d,late,review,'Review Y₁');
-    const next=put(d,r,draft,'Draft Z₁ + rebuild Y₂');
-    const end=Math.max(next,done);
-    // End the example when the new first pass or its parent verdict finishes.
-    // No later role decision is implied by the blank space on either lane.
-    const tracks=[{a,b,title:swap?'Switch roles':'Keep roles',events:[early,late,second],transfer:late,swap}];
-    const message=t=>{
-      if(t<early)return '<b>Watch the two finish lines.</b> A verifies X. B reviews X, drafts Y, and runs its first pass. The earlier event decides who runs Y’s second pass.';
-      if(t<late)return swap?'<b>B finishes first.</b> It starts pass 2 for both requests before the verdict on X is known.':'<b>A finishes first.</b> X confirms request 1 and rejects request 2. A waits for B to hand over the surviving first pass.';
-      if(t<second)return swap?'<b>X confirms only request 1.</b> A starts the review of Y₁. B finishes the already launched pass 2 for both requests.':'<b>Keep roles.</b> A runs pass 2 only for Y₁. B uses the same pass-1 state for its review.';
-      return swap?'<b>Roles switched.</b> B runs pass 3 and the readout only for Y₁. A prepares Z₁ and rebuilds Y₂ from the true anchor.':'<b>Roles unchanged.</b> A finishes Y₁. B batches the lookahead for request 1 with the rebuild for request 2.';
-    };
-    return {tracks,end,message,description:'A verifies X, B prepares Y. '+(swap?'B wins and takes pass 2 for both requests.':'A wins and takes pass 2 for the survivor.')};
-  }
   const text=(x,y,str,cls='',anchor='middle')=>'<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+str+'</text>';
   const rect=(x,y,w,h,fill,r=4)=>'<rect x="'+x+'" y="'+y+'" width="'+Math.max(0,w)+'" height="'+Math.max(0,h)+'" rx="'+r+'" fill="'+fill+'"/>';
   function render(box,model){
@@ -202,7 +178,6 @@
     new IntersectionObserver(([e])=>{if(!e.isIntersecting&&frame)stop();}).observe(box);
   }
   schedule('race',race);
-  schedule('handoff',handoff);
   byId('all-miss').onclick=()=>byId('race').querySelector('[data-case=none]').click();
   let route;
   const slider=byId('cut');

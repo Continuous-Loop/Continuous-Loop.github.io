@@ -1,4 +1,4 @@
-/* Both timelines have a single reveal mask. Only the second uses measured times. */
+/* Each timeline uses a single reveal mask. Only the round comparison uses measured times. */
 (() => {
   'use strict';
   const metrics = window.roundTimings;
@@ -14,7 +14,7 @@
   const line = (x,y,x2,y2,cls='grid') => '<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" class="'+cls+'"/>';
   const rect = (x,y,w,h,fill,tip='',r=3) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+Math.min(w/3,r)+'" fill="'+fill+'"'+(tip?' data-tip="'+esc(tip)+'"':'')+'/>';
   const track = (x,y,w,h) => rect(x,y,w,h,'var(--faint)');
-  const fill = name => name==='wait'?'url(#hatching)':'var('+ink[name]+')';
+  const fill = (name,figure='pass-wait') => name==='wait'?'url(#'+figure+'-reveal-wait)':'var('+ink[name]+')';
   const key = ['draft','pre','core1','core2','core3','tail','head','wait'];
   document.querySelector('#pass-wait .lesson-key').innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+(k==='wait'?'Block waits':names[k])+'</span>').join('');
 
@@ -22,7 +22,7 @@
   function paint(el,W,H,L,R,end,base,blocks,ranges,description,overlay=''){
     const id=el.closest('figure').id+'-reveal';
     const defs='<clipPath id="'+id+'"><rect data-mask x="'+(L-3)+'" y="0" height="'+H+'" width="0"/></clipPath>'+
-      (id.startsWith('pass-')?'<pattern id="hatching" patternUnits="userSpaceOnUse" width="7" height="7"><rect width="7" height="7" fill="var(--fill)"/><path d="M-1 1L1 -1 M0 7L7 0 M6 8L8 6" stroke="var(--other)" stroke-width="1" opacity=".72"/></pattern>':'');
+      (!id.startsWith('round-')?'<pattern id="'+id+'-wait" patternUnits="userSpaceOnUse" width="7" height="7"><rect width="7" height="7" fill="var(--fill)"/><path d="M-1 1L1 -1 M0 7L7 0 M6 8L8 6" stroke="var(--other)" stroke-width="1" opacity=".72"/></pattern>':'');
     const cursor=ranges.map(([a,b])=>line(0,a,0,b,'now')+'<path d="M-4 '+(a-4)+'h8l-4 5Z" class="tip"/>').join('');
     el.innerHTML='<svg role="img" aria-label="'+esc(description)+'" viewBox="0 0 '+W+' '+H+'"><defs>'+defs+'</defs>'+
       base+'<g clip-path="url(#'+id+')">'+blocks+'</g>'+overlay+'<g data-cursor>'+cursor+'</g></svg><div class="lesson-tooltip" hidden></div>';
@@ -206,6 +206,123 @@
     }};
   }
 
+  // Both drawings replay the same abstract jobs, starting after the first pass of X.
+  // Coda + head always issue together. A decision uses the end of the whole readout.
+  function roleTimeline(el,W){
+    const small=W<600,tiny=W<415;
+    const L=tiny?43:small?54:63,R=W-5;
+    const h=tiny?27:32,gap=9;
+    const upper=56,span=2*h+gap+91,lower=upper+span;
+    const read=['tail','head'],draft=['draft','pre','core1'];
+    const cost={tail:4,head:2,draft:4,pre:3,core1:5};
+    const length={X:[9,9],Y:[8,7],Z:[6,6]};
+    const tag={tail:'C',head:'H',draft:'Draft',pre:'Pre',core1:'P1',core2:'P2',core3:'P3',wait:'Wait'};
+    const mini={tail:'C',head:'H',draft:'D',pre:'P',core1:'1',core2:'2',core3:'3',wait:''};
+    function schedule(adaptive){
+      const lanes=[[],[]],notes=[],gates=[];
+      const put=(gpu,start,stages,block,job)=>{
+        const begin=start;
+        for(const k of stages){
+          const dur=k==='core2'?length[block][0]:k==='core3'?length[block][1]:cost[k];
+          lanes[gpu].push({start,end:start+dur,k,block,job});start+=dur;
+        }
+        notes.push({gpu,begin,end:start,block,job});
+        return start;
+      };
+      const idle=(gpu,start,end)=>{if(start<end)lanes[gpu].push({k:'wait',start,end});};
+      let f=0,at=0,early=false,finish;
+      for(const [i,parent] of ['X','Y','Z'].entries()){
+        const child=['Y','Z','U'][i],d=1-f;
+        // On a switch the verifier starts pass 2 immediately. It must have both
+        // this result and the prior verdict before it may issue pass 3.
+        const second=at+length[parent][0];
+        if(early && second<gates.at(-1).verdict)throw Error('illustration requires pass 2 to span the verdict');
+        const verdict=put(f,at,['core2','core3',...read],parent,'Verify');
+        const review=put(d,early?gates.at(-1).verdict:at,read,parent,'Review');
+        const first=put(d,review,draft,child,'Draft');
+        const swap=adaptive && first<verdict;
+        gates.push({first,verdict,swap});
+        if(!swap)idle(d,first,verdict);
+        idle(f,verdict,first);
+        at=swap?first:Math.max(first,verdict);
+        if(swap)f=d;
+        early=swap;finish=verdict;
+      }
+      return {lanes,notes,gates,finish};
+    }
+    const models=[schedule(false),schedule(true)];
+    const end=models[0].finish,x=t=>L+t*(R-L)/end;
+    let ground='',work='';
+    const ranges=[];
+    const figure=el.closest('figure');
+    const legend=figure.querySelector('.lesson-key');
+    legend.innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+
+      ({draft:small?'Draft (D)':'Draft',pre:small?'Prelude (P)':'Prelude',tail:'Coda (C)',head:'LM head (H)',wait:'Wait'}[k]||names[k])+'</span>').join('');
+    const row=(top,gpu)=>top+(h+gap)*gpu;
+    for(const [j,m] of models.entries()){
+      const top=j?lower:upper,bottom=row(top,1)+h;
+      ranges.push([top-4,bottom+4]);
+      const title=j?'ContinuousLoop':'RelayLoop';
+      ground+=txt(0,top-39,title,'series-name');
+      ground+=txt(R,top-39,j?(tiny?'Conditional':'Async · conditional switching'):(tiny?'Async · fixed':'Async · fixed roles'),'axis','end');
+      for(const [gpu,items] of m.lanes.entries()){
+        const y=row(top,gpu);
+        const device='GPU '+(gpu?'B':'A');
+        ground+=txt(0,y+h/2+4,device,'strong');
+        ground+=track(L,y,x(m.finish)-L,h);
+        for(const {start,end:stop,k,block,job} of items){
+          const w=x(stop)-x(start),isWait=k==='wait';
+          const info=device+' · '+(isWait?(j?'Wait for Z’s first pass':'Wait for the verdict'):job+' '+block+' · '+names[k]);
+          const fits=w>(small?6:7)*tag[k].length+4;
+          const label=fits?tag[k]:mini[k];
+          work+=rect(x(start),y,Math.max(1,w-(small?1:2)),h,fill(k,'handoff'),info,small?2:3);
+          if(label && w>6)work+=txt(x(start)+w/2-.5,y+h/2+4,label,
+            (isWait||k==='tail'?'ink':'inside')+(w<10?' micro':w<21?' slim':''),'middle');
+        }
+      }
+      for(const {gpu,begin,end:stop,block,job} of m.notes){
+        const w=x(stop)-x(begin);
+        const label=job+' '+block;
+        const text=w>(small?5.9:6.6)*label.length+4?label:job==='Review'?(w>=35?'Rev ':'R ')+block:block;
+        ground+=txt(x((begin+stop)/2),gpu?bottom+17:top-12,text,w<28?'axis tight':'axis','middle');
+      }
+      for(const [idx,{first,verdict,swap}] of m.gates.entries()){
+        const mark=t=>line(x(t),top-6,x(t),bottom+4,'grid');
+        ground+=mark(verdict);
+        if(j&&idx<2)ground+=mark(first);
+        if(j&&idx<2){
+          const t=swap?first:verdict,kind=swap?'Switch':'Keep';
+          const cy=bottom+39;
+          ground+=line(x(t),bottom+4,x(t),cy-12,'decision-pin');
+          ground+=txt(x(t),cy,kind,'bold-number','middle');
+        }
+      }
+      if(!j)ground+=line(0,bottom+34,W,bottom+34,'hair');
+    }
+    const baseline=lower+h*2+gap+59;
+    ground+=line(L,baseline,R,baseline,'hair');
+    ground+='<path class="time-tip" d="M'+(R-6)+' '+(baseline-3)+'l6 3-6 3Z"/>';
+    ground+=txt(R,baseline+18,'Relative time','axis','end');
+    const view=paint(el,W,baseline+23,L,R,end,ground,work,ranges,
+      'RelayLoop keeps GPU A as verifier. ContinuousLoop lets B start pass 2 of Y before A returns X, then keeps B as verifier for Z.');
+    const [one,two]=models[1].gates;
+    const script=[
+      [one.first,'Two GPUs, two blocks.','A verifies X. B reviews X, drafts Y and runs its prelude and first pass.'],
+      [one.verdict,'Pass 1 wins.','Look at GPU B. It waits above, but starts pass 2 of Y below while A finishes X.'],
+      [two.verdict,'Switch roles.','Below, A reviews Y from its first-pass states and drafts Z. B is already partway through verifying Y.'],
+      [two.first,'The verdict wins this time.','B has finished Y. It can filter Z before pass 2 as soon as A sends the first-pass states.'],
+      [models[1].finish,'Keep the new roles.','B runs passes 2 and 3 of Z. A reviews Z and prepares U. Neither GPU switches back.'],
+      [Infinity,'Three blocks verified.','The lower schedule finishes Z first. The verifier changed once, when B took the second pass of Y.']
+    ];
+    const note=figure.querySelector('.readout');
+    let prev;
+    return {...view,unit:'units',label:t=>script.find(a=>t<a[0])[1],update(t){
+      view.update(t);
+      const item=script.find(a=>t<a[0]);
+      if(prev!==item){note.innerHTML='<b>'+item[1]+'</b> '+item[2];prev=item;}
+    }};
+  }
+
   function player(id,layout,seconds){
     const fig=document.getElementById(id),el=fig.querySelector('.lesson-canvas');
     const play=fig.querySelector('.play'),range=fig.querySelector('input'),clock=fig.querySelector('output');
@@ -310,6 +427,7 @@
   }
   player('pass-wait',example,14);
   player('round-cost',measured,13);
+  player('handoff',roleTimeline,16);
   const factor=(c,k)=>(metrics[c]['2dsd'][k]/metrics[c].plain[k]).toFixed(2);
   const high=Math.max(...Object.keys(metrics).map(Number));
   const coreTime=(c,method)=>fmt(sum(metrics[c][method].slots.map(slot=>
