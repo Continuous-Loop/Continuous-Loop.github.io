@@ -225,24 +225,25 @@
       return end;
     }
     const other=(dt,detail)=>['other',dt,detail];
-    // Enter during the preceding tick, before P1 of X and the last readout of W.
-    let available=add(1,'W','previous',0,'core3','tail');
-    let firstEnd=add(0,'X','first',3,'pre','core1');
+    // A single visible handoff separates consecutive final and shallow readouts.
+    const exchange=other(8,'Read back the verdict and hand off the next block');
+    const readback=other(2,'Read back the verdict');
+    let available=add(1,'W','previous',0,'core3','tail',exchange);
+    let firstEnd=add(0,'X','first',10,'pre','core1');
     let parent='X',verifier=0,afterKeep=false;
-    for(const [child,setup] of [['Y',2],['Z',7],['U',8],['V',5]]){
+    // Y's verdict arrives before the new P1. Its receiver runs after the wait.
+    for(const [child,finish] of [['Y',exchange],['Z',readback],['U',exchange],['V',exchange]]){
       const producer=1-verifier;
-      // After a switch P2 overlaps the parent verdict. P3 cannot cross it.
+      // Consecutive local passes run directly. Only a remote P1 needs a receive.
       const p2Start=afterKeep?available:firstEnd;
       const p2End=add(verifier,parent,'second',p2Start,
-        other(afterKeep?3:2,afterKeep?'Receive P1':'Prepare P2'),'core2');
+        ...(afterKeep?[other(2,'Receive P1')]:[]),'core2');
       if(p2End<available)add(verifier,parent,'wait',p2End,['wait',available-p2End,'Parent verdict']);
-      const bridge=afterKeep?[]:[other(3,'Install verification state')];
-      const verdict=add(verifier,parent,'final',Math.max(p2End,available),...bridge,
-        'core3','tail',other(2,'Read back the verdict'));
+      const verdict=add(verifier,parent,'final',Math.max(p2End,available),'core3','tail',finish);
       // The reviewer needs both the actual P1 output and the parent verdict.
       const reviewStart=Math.max(firstEnd,available);
       const draftStart=add(producer,parent,'review',reviewStart,
-        other(setup,afterKeep?'Update the retained state':'Receive P1 and prepare review'),'tail');
+        ...(afterKeep?[other(8,'Update the retained state')]:[]),'tail');
       const first=add(producer,child,'draft',draftStart,'draft','pre','core1');
       const swap=first<verdict;
       if(verdict<first)add(verifier,child,'wait',verdict,['wait',first-verdict,'Wait for P1 of '+child]);
@@ -253,7 +254,7 @@
       available=Math.max(first,verdict);
       parent=child;
     }
-    if(firstEnd<available)add(verifier,parent,'second',firstEnd,other(2,'Prepare P2'),'core2');
+    if(firstEnd<available)add(verifier,parent,'second',firstEnd,'core2');
     return {end:available,rows,turns};
   }
   function roleTimeline(el,W){
