@@ -207,11 +207,9 @@
   }
 
   // [block, physical GPU, job, start, successive stage boundaries].
-  // Fixed work per stage. Stripes show the time before an input becomes available.
+  // Only the initial phase differs. Each review feeds its draft immediately.
   function handoffSchedule(){
     const {draft,pre,pass,readout}=dualGpuStageWidths;
-    // Illustrative readiness times, relative to the end of each review.
-    const inputWait={Y:8,Z:4};
     const rows=[],turns=[],waits=[];
     function add(id,gpu,job,start,...durations){
       const row=[id,gpu,job,start];
@@ -220,23 +218,23 @@
       return row.at(-1);
     }
     let verifier=0,reviewStart=0,parent='X';
-    let verdict=add(parent,verifier,'verify',0,pass,pass,readout);
-    for(const child of ['Y','Z','U','V']){
+    // Start the illustration with B's review already under way when A enters P2.
+    const startOffset=pass-pre-draft;
+    let verdict=add(parent,verifier,'verify',startOffset,pass,pass,readout);
+    for(const child of ['Y','Z','U']){
       const producer=1-verifier;
-      const reviewed=add(parent,producer,'review',reviewStart,readout);
-      const draftStart=reviewed+(inputWait[parent]??0);
-      if(draftStart>reviewed)waits.push({gpu:producer,from:reviewed,to:draftStart,child,inputs:true});
+      const draftStart=add(parent,producer,'review',reviewStart,readout);
       const first=add(child,producer,'draft',draftStart,draft,pre,pass);
       const swap=first<verdict;
-      if(first>verdict)waits.push({gpu:verifier,from:verdict,to:first,child,inputs:false});
+      if(first>verdict)waits.push({gpu:verifier,child,from:verdict,to:first});
       if(swap)verifier=producer;
       turns.push({parent,child,first,verdict,swap,verifier:verifier?'B':'A'});
       reviewStart=Math.max(first,verdict);
       verdict=add(child,verifier,'verify',first,pass,pass,readout);
       parent=child;
     }
-    const end=rows.find(r=>r[0]==='U'&&r[2]==='verify').at(-1);
-    return {end,rows:rows.filter(r=>r[3]<end),turns:turns.filter(t=>t.first<=end),waits};
+    const end=reviewStart;
+    return {end,rows:rows.filter(r=>r[3]<end),turns,waits};
   }
   function roleTimeline(el,W){
     const panel=el.closest('figure');
@@ -264,11 +262,11 @@
       const y=top+gpu*(h+gap);
       const lane=rows.filter(r=>r[1]===gpu);
       ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong');
-      ground+=track(L,y,R-L,h);
+      const laneStart=x(lane[0][3]);
+      ground+=track(laneStart,y,R-laneStart,h);
       for(const wait of waits){
         if(wait.gpu!==gpu||wait.from>=end)continue;
-        const reason=wait.inputs?'draft inputs for '+wait.child:wait.child+'’s first pass';
-        const tip=(gpu?'GPU B':'GPU A')+' · Wait for '+reason;
+        const tip=(gpu?'GPU B':'GPU A')+' · Wait for '+wait.child+'’s first pass';
         const bar=rect(x(wait.from),y,x(wait.to)-x(wait.from),h,fill('wait','handoff'),tip,0);
         work+=bar.replace('<rect ','<rect data-stage="wait" ');
       }
@@ -317,9 +315,9 @@
     const labels=turns.map(({child,swap,verifier})=>
       (swap?'Switch to ':'Keep ')+verifier+' for '+child+'.');
     const view=paint(el,W,decisionY+24,L,R,end,ground,windowed,[[top-4,bottom+4]],
-      'ContinuousLoop. A runs pass 2 of X as B begins its review. '+labels.join(' '),overlay);
+      'ContinuousLoop. B starts reviewing X before A begins pass 2. '+labels.join(' '),overlay);
     const markers=[...el.querySelectorAll('[data-at]')];
-    const steps=[[0,'Two views of X.','A runs pass 2 of X while B reads out pass 1 to draft Y.']];
+    const steps=[[0,'Two views of X.','B starts reviewing X just before A begins P2. As soon as B finishes the review, it drafts Y.']];
     for(const {parent,child,first,verdict,swap,verifier} of turns){
       const other=verifier==='A'?'B':'A';
       if(swap){
@@ -332,13 +330,6 @@
           verifier+' already has the verdict on '+parent+' when '+other+' finishes P1 of '+child+'. '+verifier+' takes '+child+' for P2.']);
       }
     }
-    for(const wait of waits){
-      if(!wait.inputs)continue;
-      const gpu=wait.gpu?'B':'A';
-      steps.push([wait.from,gpu+' waits.','The review is complete. '+gpu+' still needs the draft inputs for '+wait.child+'.']);
-      steps.push([wait.to,'Inputs ready.',gpu+' starts drafting '+wait.child+'.']);
-    }
-    steps.sort((a,b)=>a[0]-b[0]);
     const note=panel.querySelector('.readout');
     const step=t=>steps.findLast(row=>t>=row[0]);
     let prev;

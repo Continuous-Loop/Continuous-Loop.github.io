@@ -1,6 +1,8 @@
 #switch .study{margin-block:30px 38px}
-/* Keep the final readout and the next review visually separate. */
-#handoff rect[data-stage="tail"]:not(:hover){stroke:var(--bg);stroke-width:1.25}
+/* Shared visual dividers consume no time in the schedule. */
+#handoff rect[data-stage]{stroke:var(--bg);stroke-width:1.6}
+#handoff rect[data-stage]:hover{filter:brightness(.92)}
+@media(max-width:620px){#handoff rect[data-stage]{stroke-width:1.1}}
 #handoff .slim{font-size:9px}
 #handoff .tight{font-size:10.5px}
 #handoff .ink,#handoff .inside,#handoff .handoff-mark{pointer-events:none}
