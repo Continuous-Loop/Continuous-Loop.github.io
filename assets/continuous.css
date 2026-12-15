@@ -162,6 +162,9 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-chart .chart-key{margin:0 0 15px;gap:8px 18px;font-size:13px;letter-spacing:0}
 .result-chart .chart-key i{background:var(--ink)}
 .result-chart .chart-key .baseline-key{height:0;width:20px;border-top:1.5px dashed var(--label);border-radius:0}
+#ablation-results .chart-key button{display:inline-flex;align-items:center;gap:6px;padding:4px 0;white-space:nowrap}
+#ablation-results .chart-key button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
+#ablation-results .line-series.muted-line{opacity:.16}
 #ablation-results .chart-key i{height:2.5px;width:20px;position:relative}
 #ablation-results .chart-key i::after{content:"";position:absolute;width:7px;height:7px;left:50%;top:50%;transform:translate(-50%,-50%);background:inherit;border-radius:50%}
 .result-plot{position:relative}
@@ -239,7 +242,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 @media(max-width:375px){
   #benchmark-picker button{font-size:10.5px}
   #ablation-results .chart-key{font-size:10.5px;gap:6px 7px;justify-content:space-between}
-  #ablation-results .chart-key span{gap:4px}
+  #ablation-results .chart-key button{gap:4px}
   #ablation-results .chart-key i{width:11px}
   #single-table{min-width:707px;--method-col:82px}
   #single-results .tbl-wrap{--method-col:82px}

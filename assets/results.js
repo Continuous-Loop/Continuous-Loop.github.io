@@ -53,7 +53,6 @@
   ];
   const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const integer = n => n.toLocaleString('en-US',{maximumFractionDigits:0});
   function multi(c) {
     const t = rates[c], s = speedups[c];
     const note = 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
@@ -69,21 +68,18 @@
     };
   }
   function ablation(b) {
-    const rate = (c,m) => rates[c][m][b];
-    const change = (c,a,z) => {
-      const delta = (rate(c,z)/rate(c,a)-1)*100;
-      return (delta<0?'−':'+')+Math.abs(delta).toFixed(1)+'%';
-    };
+    // Only the ablation uses a per-replica AR denominator. Halving AR DP2
+    // doubles each unrounded ratio, including their equal-weight mean.
+    const speed = (c,m) => speedups[c][m][b] * (c===1 ? 1 : 2);
     const where = b===average ? 'Across the six benchmarks' : 'On '+benchmarks[b];
-    const note = where+', throughput at <b>C = 16</b> rises from '+fmt(rate(16,lock))+' Tok/s in lockstep to <b>'+
-      fmt(rate(16,pruning))+' Tok/s</b> with all three changes ('+change(16,lock,pruning)+
-      '). Adding pruning changes throughput by '+change(16,switching,pruning)+
-      ' at C = 16 and '+change(1,switching,pruning)+' at C = 1.';
+    const note = where+', speedup at <b>C = 16</b> rises from '+times(speed(16,lock))+
+      ' in lockstep to <b>'+times(speed(16,pruning))+'</b> with all three changes. '+
+      'At C = 1, it goes from '+times(speed(1,lock))+' to '+times(speed(1,pruning))+'.';
     return {
-      title:'RelayLoop total throughput · '+categories[b], note,
+      title:'RelayLoop speedup over AR (DP1) · '+categories[b], note,
       groups: stages.map((m,i)=>({
         name:stageLabels[i], points:concurrency.map((c,j)=>({
-          name:'C = '+c, color:lineColors[j], y:rate(c,m), rate:rate(c,m)
+          name:'C = '+c, color:lineColors[j], y:speed(c,m)
         }))
       }))
     };
@@ -101,9 +97,9 @@
       const g=groups[index];
       const ref = bars ? '<div class="ref-row"><span>AR + DP2</span><span>1.00×</span><span>'+fmt(g.baseline)+'</span></div>' : '';
       const rows = g.points.map(p=>'<div><span><i style="background:'+p.color+'"></i>'+p.name+
-        '</span>'+(bars?'<span>'+times(p.y)+'</span>':'')+'<span>'+fmt(p.rate)+'</span></div>').join('');
+        '</span><span>'+times(p.y)+'</span>'+(bars?'<span>'+fmt(p.rate)+'</span>':'')+'</div>').join('');
       const content = '<b>'+g.name+'</b><div class="units"><span>'+(bars?'Method':'Concurrency')+
-        '</span>'+(bars?'<span>Speedup</span>':'')+'<span>Tok/s</span></div>'+ref+rows;
+        '</span><span>Speedup</span>'+(bars?'<span>Tok/s</span>':'')+'</div>'+ref+rows;
       function show() {
         hide();
         hit.classList.add('active');
@@ -113,8 +109,8 @@
         const pos = box.left-root.left+box.width/2;
         const x = pos < root.width/2 ? pos+18 : pos-18-tip.offsetWidth;
         const edge=pos<root.width/2 ? box.right-root.left+6 : box.left-root.left-tip.offsetWidth-6;
-      const fits=edge>=0 && edge+tip.offsetWidth<=root.width;
-      tip.style.left = Math.max(0,Math.min(root.width-tip.offsetWidth,fits?edge:x))+'px';
+        const fits=edge>=0 && edge+tip.offsetWidth<=root.width;
+        tip.style.left = Math.max(0,Math.min(root.width-tip.offsetWidth,fits?edge:x))+'px';
       }
       hit.addEventListener('pointerenter',show);
       hit.addEventListener('pointerdown',show);
@@ -139,23 +135,22 @@
   function plotChart(plot,data,bars,previous) {
     const W=plot.clientWidth, small=W<555, tiny=W<365;
     const left=small?35:49, right=small?6:15;
-    const top=bars?16:27, bottom=top+(small?225:283);
+    const top=16, bottom=top+(bars ? (small?225:283) : (small?270:330));
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
     // Fixed scales keep bar heights and slopes comparable when switching views.
-    const max=bars?3.5:1500, tick=bars ? .5 : 250;
-    const y=v=>bottom-(bottom-top)*v/max;
+    const min=bars?0:2, max=bars?3.5:7, tick=.5;
+    const y=v=>bottom-(bottom-top)*(v-min)/(max-min);
     const span=W-left-right, band=span/groups.length;
     const compact=W<625;
     const first=compact?(tiny?7:14):36;
     const last=compact?(tiny?19:32):70;
     const x=i=>bars?left+(i+.5)*band:left+first+i*(span-first-last)/3;
     let grid='',marks='',labels='',targets='';
-    if(!bars) grid+=text(left,12,'Tok/s','unit','start');
-    for(let v=0;v<=max;v+=tick) {
+    for(let v=min;v<=max;v+=tick) {
       if(bars&&v===1)continue;
-      grid+=axis(left,W-right,y(v),v===0?'zero':'rule');
-      grid+=text(left-7,y(v)+4,bars?v.toFixed(1)+'×':integer(v),'tick','end');
+      grid+=axis(left,W-right,y(v),v===min?'zero':'rule');
+      grid+=text(left-7,y(v)+4,v.toFixed(1)+'×','tick','end');
     }
     const fullLabels = [['RelayLoop','lockstep'],['RelayLoop async','fixed roles'],
       ['RelayLoop async','+ switching'],['RelayLoop async','+ switching + pruning']];
@@ -186,16 +181,17 @@
       });
       lineColors.forEach((color,j)=>{
         const points=groups.map((g,i)=>x(i)+','+y(g.points[j].y)).join(' ');
-        marks+='<polyline class="curve" fill="none" stroke="'+color+'" points="'+points+'"/>';
+        marks+='<g class="line-series"><polyline class="curve" fill="none" stroke="'+color+'" points="'+points+'"/>';
         groups.forEach((g,i)=>{
           marks+='<circle class="point" r="'+(small?3.5:4.4)+'" cx="'+x(i)+'" cy="'+y(g.points[j].y)+'" fill="'+color+'"/>';
         });
+        marks+='</g>';
       });
     }
     groups.forEach((g,i)=>{
       const x0=i===0?left:(x(i-1)+x(i))/2;
       const x1=i===groups.length-1?W-right:(x(i)+x(i+1))/2;
-      const description=g.points.map(p=>p.name+' '+(bars?times(p.y)+', ':'')+fmt(p.rate)+' Tok/s').join('. ');
+      const description=g.points.map(p=>p.name+' '+times(p.y)+(bars?', '+fmt(p.rate)+' Tok/s':'')).join('. ');
       targets+='<rect class="inspect" tabindex="0" role="img" aria-label="'+g.name+'. '+description+
         '" x="'+x0+'" width="'+(x1-x0)+'" y="0" height="'+H+'"/>';
     });
@@ -247,9 +243,32 @@
     const plot=root.querySelector('.result-plot');
     const note=el(id+'-note');
     const key=root.querySelector('.chart-key');
-    const series=bars?barSeries.map(p=>p.name):concurrency.map(c=>'C = '+c);
-    key.innerHTML=series.map((label,i)=>'<span><i style="--ink:'+(bars?barSeries[i].color:lineColors[i])+'"></i>'+label+'</span>').join('')+
-      (bars?'<span><i class="baseline-key"></i>AR + DP2</span>':'');
+    let restoreHighlight=()=>{};
+    if (bars) {
+      key.innerHTML=barSeries.map(p=>'<span><i style="--ink:'+p.color+'"></i>'+p.name+'</span>').join('')+
+        '<span><i class="baseline-key"></i>AR + DP2</span>';
+    } else {
+      // Some speedups nearly coincide. Highlight one line without removing the others.
+      key.innerHTML=concurrency.map((c,i)=>'<button type="button" aria-pressed="false" title="Highlight C = '+c+'"><i style="--ink:'+
+        lineColors[i]+'"></i>C = '+c+'</button>').join('');
+      const keys=[...key.children];
+      let selected=-1;
+      function highlight(index) {
+        plot.querySelectorAll('.line-series').forEach((line,j)=>{
+          line.classList.toggle('muted-line',index>=0 && j!==index);
+        });
+      }
+      keys.forEach((button,i)=>{
+        button.onpointerenter=e=>{if(e.pointerType==='mouse')highlight(i);};
+        button.onpointerleave=()=>highlight(selected);
+        button.onclick=()=>{
+          selected=selected===i?-1:i;
+          keys.forEach((k,j)=>k.setAttribute('aria-pressed',String(selected===j)));
+          highlight(selected);
+        };
+      });
+      restoreHighlight=()=>highlight(selected);
+    }
     let current, hide, width;
     const buttons=items.map(([value,label])=>{
       const button=document.createElement('button');
@@ -268,6 +287,7 @@
       const next=load(value);
       width=plot.clientWidth;
       hide=plotChart(plot,next,bars,current);
+      restoreHighlight();
       note.innerHTML=next.note;
       current=next;
     }
@@ -277,6 +297,7 @@
       if(plot.clientWidth!==width && plot.clientWidth>0){
         width=plot.clientWidth;
         hide=plotChart(plot,current,bars);
+        restoreHighlight();
       }
     }).observe(plot);
   }
