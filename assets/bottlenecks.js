@@ -207,9 +207,9 @@
   }
 
   // [block, physical GPU, job, start, successive stage boundaries].
-  // Each stage type has a fixed width. Decide at the end of the child's first pass.
+  // In this illustration only draft length varies. Compare P1 with the parent's final head.
   function handoffSchedule(){
-    const pass=12,pre=5,coda=5,head=2,draft=3;
+    const pass=16,pre=4,coda=7,head=3;
     const rows=[],turns=[],waits=[];
     function add(id,gpu,job,start,...durations){
       const row=[id,gpu,job,start];
@@ -219,7 +219,7 @@
     }
     let verifier=0,reviewStart=0,parent='X';
     let verdict=add(parent,verifier,'verify',0,pass,pass,coda,head);
-    for(const child of ['Y','Z','U','V']){
+    for(const [child,draft] of [['Y',5],['Z',10],['U',7],['V',3]]){
       const producer=1-verifier;
       const draftStart=add(parent,producer,'review',reviewStart,coda,head);
       const first=add(child,producer,'draft',draftStart,draft,pre,pass);
@@ -248,7 +248,7 @@
     const L=tiny?42:narrow?52:64,R=W-4;
     const scale=(R-L)/end;
     const x=t=>L+scale*t;
-    const top=53,h=narrow?31:39,gap=16,bottom=top+h*2+gap;
+    const top=53,h=narrow?31:39,gap=26,bottom=top+h*2+gap;
     const decisionY=bottom+57;
     panel.querySelector('.lesson-key').innerHTML=key.map(k=>{
       if(k==='wait')return waits.length?'<span><i class="hatch"></i>Wait</span>':'';
@@ -271,7 +271,7 @@
       for(const [id,,job,...times] of lane){
         const a=x(times[0]),b=x(Math.min(end,times.at(-1))),room=b-a;
         const label=jobs[job]+' '+id;
-        const text=room<11?'':room>=label.length*6.5+3?label:
+        const text=room<11||times.at(-1)>end?'':room>=label.length*6.5+3?label:
           room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'&&id!=='X'?'':id;
         if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
         for(const [i,k] of sequence[job].entries()){
@@ -281,21 +281,29 @@
           const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
           const word=width>=38&&words[k]?words[k]:letters[k];
-          const tag=width<12&&k.startsWith('core')?'':word;
-          if(tag&&width>7&&times[i+1]<=end)work+=txt(left+width/2,y+h/2+4,tag,
-            (k==='tail'?'ink':'inside')+(width<15?' slim':''),'middle');
+          const visible=Math.min(width,R-left);
+          const tag=visible<13&&k.startsWith('core')?'':word;
+          if(tag&&visible>7)work+=txt(left+visible/2,y+h/2+4,tag,
+            (k==='tail'?'ink':'inside')+(visible<18?' slim':''),'middle');
         }
       }
     }
-    for(const {first,swap,verifier} of turns){
-      const cx=x(first),anchor=R-cx<(tiny?18:26)?'end':'middle',cls=swap?'switch':'keep';
+    for(const [i,{first,verdict,swap,verifier}] of turns.entries()){
+      const cx=x(first),cls=swap?'switch':'keep';
+      const firstOnA=swap?verifier==='A':verifier==='B';
+      const ax=firstOnA?cx:x(verdict),bx=firstOnA?x(verdict):cx;
+      const middle=top+h+gap/2;
+      // Connect the two finishing edges. Reveal the span along with the stages.
+      work+='<path class="finish-span '+cls+'" d="M'+ax+' '+(top+h)+' V'+middle+' H'+bx+' V'+(top+h+gap)+'"/>';
+      const title=(swap?(narrow?'Switch ':'Switch to '):'Keep ')+verifier;
+      // Reserve room for the rightmost callout on narrow screens.
+      const half=tiny?20:narrow?25:38;
+      const labelX=Math.min(cx,R-half-(turns.length-1-i)*(2*half+7));
       overlay+='<g class="handoff-mark '+cls+'" data-at="'+first+'">'+
-        line(cx,top+h+1,cx,top+h+gap-1,'decision-pin')+
-        line(cx,bottom+21,cx,decisionY-15,'decision-pin')+
-        txt(cx,decisionY,swap?'Switch':'Keep','action',anchor)+
-        txt(cx,decisionY+17,tiny?verifier:'GPU '+verifier,'next-gpu',anchor)+'</g>';
+        line(cx,bottom+21,labelX,decisionY-15,'decision-pin')+
+        txt(labelX,decisionY,title,'action','middle')+
+        txt(labelX,decisionY+17,swap?'P1 first':'Verdict first','order','middle')+'</g>';
     }
-    ground+=txt(0,decisionY+17,'Verifier','axis','start');
     // Clip the drawing, keeping the last pass at its full width underneath.
     ground+='<defs><clipPath id="handoff-window"><rect x="'+L+'" y="'+top+'" width="'+(R-L)+'" height="'+(bottom-top)+'"/></clipPath></defs>';
     const windowed='<g clip-path="url(#handoff-window)">'+work+'</g>';
@@ -309,11 +317,12 @@
       const other=verifier==='A'?'B':'A';
       if(swap){
         steps.push([first,'Switch to '+verifier+'.',
-          verifier+' starts pass 2 of '+child+' while '+other+' finishes '+parent+'. '+other+' takes over drafting.']);
+          verifier+' finishes P1 of '+child+' before '+other+' finishes verifying '+parent+'. '+verifier+' starts P2 immediately.']);
       }else{
-        const why=first===verdict?'The verdict on '+parent+' and pass 1 of '+child+' finish together.':
-          'The verdict on '+parent+' is already in when '+other+' finishes pass 1 of '+child+'.';
-        steps.push([first,'Keep '+verifier+'.',why+' '+verifier+' keeps verification for '+child+'.']);
+        if(verdict<first)steps.push([verdict,verifier+' waits.',
+          verifier+' has finished verifying '+parent+', but '+other+' is still running P1 of '+child+'.']);
+        steps.push([first,'Keep '+verifier+'.',
+          verifier+' already has the verdict on '+parent+' when '+other+' finishes P1 of '+child+'. '+verifier+' takes '+child+' for P2.']);
       }
     }
     const note=panel.querySelector('.readout');
