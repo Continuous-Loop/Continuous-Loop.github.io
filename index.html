@@ -7,9 +7,9 @@
   <meta name="description" content="How conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/continuous.css?v=d00ca43b37">
+  <link rel="stylesheet" href="assets/continuous.css?v=22ee51d6e7">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
-  <script defer src="assets/figures.js?v=33922e9cc4"></script>
+  <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
   <script defer src="assets/results.js?v=a937da2cb3"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
@@ -117,28 +117,61 @@
 </section>
 <section class="wide" id="pruning">
   <h2>How much of a block is worth finishing?</h2>
-  <p>DFlash2 proposes seven tokens. The target processes eight positions, starting with the last confirmed token (the anchor). If the first draft is wrong, the first full-depth prediction already tells us what to emit. Reading out the other seven positions cannot change that decision.</p>
-  <p>We use the review to choose a short prefix. If it predicts a first error at draft 3, we keep predictions 1 through 5. Two extra positions give the target room to accept more than the review expected. We cap the width at eight.</p>
-  <figure id="packing">
+  <p>DFlash2 drafts seven tokens. If the third one is wrong, Final-Verify needs only three predictions to accept the first two tokens and supply a correction. Can we tell how far to run Loop 3 and Post-Loop before we know the answer?</p>
+  <figure class="study" id="cutoffs">
+    <div class="instrument">
+      <div class="strip">
+        <h3>How far off is Pre-Verify?</h3>
+        <span class="context">Final-Verify − Pre-Verify &nbsp;·&nbsp; Row %<span class="scroll-cue"> &nbsp;↔</span></span>
+      </div>
+      <div class="heat-scroll">
+        <table aria-label="First error predicted by Pre-Verify and the shift in Final-Verify, in percent" aria-describedby="shift-key"></table>
+      </div>
+      <div class="tooltip" hidden></div>
+    </div>
+    <figcaption id="shift-key">Each row shows where Pre-Verify expects the first error. A shift of <b>+2</b> means Final-Verify accepts two more drafts. <b>All pass</b> means all seven are accepted. Each row averages GSM8K, MATH-500, HumanEval and MT-Bench equally at eight concurrent requests.</figcaption>
+  </figure>
+  <p>The two checks agreed on the position <b>86.10%</b> of the time. Final-Verify went three or more positions farther only <b>2.36%</b> of the time. We therefore leave room for two more predictions beyond the expected first error.</p>
+  <p>In the demo, choose the last token Pre-Verify expects to accept. <b>0</b> is the anchor, the last confirmed token. <b>1–7</b> are the drafts. If Pre-Verify predicts an error at draft 3, select <b>2</b>. Positions 0, 1 and 2 predict the first two drafts and the correction. We also keep positions 3 and 4, for a total of five.</p>
+  <p>We pack those prefixes across requests. An early Pre-Verify result can shorten both Loop 3 and Post-Loop. Once Loop 3 starts, only Post-Loop can shrink. Once Post-Loop starts, we keep the full batch.</p>
+  <figure class="study" id="packing">
     <div class="instrument">
       <div class="strip"><h3>Pack four requests together</h3>
-        <div class="segmented" role="group" aria-label="When the shallow review becomes available">
-          <button data-case="core" class="on">Before pass 3</button><button data-case="tail">Before coda</button><button data-case="late">Too late</button>
+        <button class="pack-reset" type="button" aria-label="Reset all four requests and timing">↺ Reset</button>
+      </div>
+      <div class="pack-timing">
+        <span>Pre-Verify finishes</span>
+        <div class="segmented" role="group" aria-label="When Pre-Verify finishes">
+          <button type="button" data-case="core">Before Loop&nbsp;3</button>
+          <button type="button" data-case="tail">During Loop&nbsp;3</button>
+          <button type="button" data-case="late">During Post&#8209;Loop</button>
         </div>
       </div>
-      <div id="pack-grid"></div>
-      <div class="pack-control">
-        <label for="cut">First error predicted for request 4</label>
-        <input type="range" id="cut" min="1" max="8" step="1" value="3"><output id="cut-label" for="cut">3</output>
+      <div class="pack-lines">
+        <div class="pack-block">
+          <h4>Pre-Verify cutoff</h4>
+          <div class="cut-grid"></div>
+          <p class="pack-caption">Choose a cutoff per row. 0 = anchor · 7 = all pass.</p>
+        </div>
+        <div class="pack-out">
+          <h4>Post-Loop batch</h4>
+          <div class="pack-grid"></div>
+          <p class="pack-caption"></p>
+        </div>
       </div>
-      <div class="pack-legend legend"><span><i class="keep"></i>Kept</span><span><i class="margin"></i>Extra room</span><span><i class="fillrow"></i>Alignment</span><span><i class="omit"></i>Skipped</span></div>
-      <p class="readout" aria-live="polite"></p>
+      <div class="legend pack-legend">
+        <span><i class="prefix"></i>Through cutoff</span><span><i class="extra"></i>Extra room</span>
+        <span><i class="pad"></i>Padding</span><span><i class="rest"></i>Outside prefix</span>
+      </div>
+      <div class="pack-cost">
+        <div><span>Loop 3</span><div class="meter"><i></i></div><b></b></div>
+        <div><span>Post-Loop</span><div class="meter"><i></i></div><b></b></div>
+      </div>
+      <p class="readout" aria-live="polite" aria-atomic="true"></p>
     </div>
-    <figcaption><b>When the review arrives matters.</b> Slide the fourth cut to change the packed width. Position 8 is the bonus prediction after seven accepted drafts. The scheduler rounds the combined width up to a multiple of eight.</figcaption>
+    <figcaption><b>Why multiples of eight?</b> We reuse CUDA Graphs in steps of eight positions across the whole batch. The initial prefixes need 3 + 6 + 8 + 5 = 22 positions. We fill the two spare slots with real suffix positions and ignore their predictions.</figcaption>
   </figure>
-  <p>We check twice. A review available at the entrance to pass 3 can shorten both pass 3 and the readout. A review that arrives while pass 3 is running can still shorten the coda and head. Once the coda starts, we leave the whole block alone.</p>
-  <p>The packing decision is a batch decision. If removing the suffixes would leave the same physical batch width, we keep everything. If we do shorten a block and the target would have accepted still more, the last retained prediction becomes the new anchor. We give up that extra progress and continue from there. There is no second check of the skipped suffix.</p>
-  <p>This last rule matters at low concurrency. A single surviving block takes eight physical positions even if we only need three. With four blocks, a request for 22 positions rounds up to 24, saving a quarter of the original 32. Drag the slider to draft 6 to see the saving disappear.</p>
+  <p>Try moving request 4 from 2 to 5. The prefixes now need 25 positions, which rounds up to 32. At that point we keep all four blocks intact. When we prune and every earlier draft passes, the last retained prediction becomes the next anchor. We continue from there without revisiting the skipped suffix.</p>
 </section>
 <section id="results" class="wide">
   <div class="copy"><h2>Results</h2>
