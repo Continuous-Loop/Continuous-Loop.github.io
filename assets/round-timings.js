@@ -1,8 +1,9 @@
-// Single-GPU full-concurrency decode. Stage times, commits and rates from the same runs.
-window.roundTimings = {
-  "1": {
-    "plain": {
-      "slots": [
+// The single-GPU profiles supply relative stage widths and step token shares only.
+window.roundTimings = (() => {
+  'use strict';
+  const profiles = {
+    "1": {
+      "plain": [
         {
           "ms": {
             "draft": 1.9817237151240723,
@@ -17,12 +18,7 @@ window.roundTimings = {
           "tokens": 3.8720536972612614
         }
       ],
-      "round_ms": 20.339209387857494,
-      "round_tokens": 3.8720536972612614,
-      "full_tps": 190.49022478373442
-    },
-    "2dsd": {
-      "slots": [
+      "2dsd": [
         {
           "ms": {
             "draft": 2.8972594042653466,
@@ -56,15 +52,10 @@ window.roundTimings = {
           },
           "tokens": 2.8632840641732735
         }
-      ],
-      "round_ms": 47.456386782209286,
-      "round_tokens": 8.296131270261531,
-      "full_tps": 175.49933212816575
-    }
-  },
-  "2": {
-    "plain": {
-      "slots": [
+      ]
+    },
+    "2": {
+      "plain": [
         {
           "ms": {
             "draft": 2.182184577310526,
@@ -79,12 +70,7 @@ window.roundTimings = {
           "tokens": 7.671408672766402
         }
       ],
-      "round_ms": 24.016140081750446,
-      "round_tokens": 7.671408672766402,
-      "full_tps": 319.80870894820026
-    },
-    "2dsd": {
-      "slots": [
+      "2dsd": [
         {
           "ms": {
             "draft": 4.035116577118053,
@@ -118,15 +104,10 @@ window.roundTimings = {
           },
           "tokens": 5.865328224800233
         }
-      ],
-      "round_ms": 67.86486184537227,
-      "round_tokens": 16.938097164763168,
-      "full_tps": 250.47980935297275
-    }
-  },
-  "4": {
-    "plain": {
-      "slots": [
+      ]
+    },
+    "4": {
+      "plain": [
         {
           "ms": {
             "draft": 2.1950494064386374,
@@ -141,12 +122,7 @@ window.roundTimings = {
           "tokens": 15.46602069182341
         }
       ],
-      "round_ms": 29.828451750816264,
-      "round_tokens": 15.46602069182341,
-      "full_tps": 519.382421206157
-    },
-    "2dsd": {
-      "slots": [
+      "2dsd": [
         {
           "ms": {
             "draft": 6.122208362696342,
@@ -180,15 +156,10 @@ window.roundTimings = {
           },
           "tokens": 11.548907228160063
         }
-      ],
-      "round_ms": 106.08893524765122,
-      "round_tokens": 33.732365333430245,
-      "full_tps": 319.43616442325464
-    }
-  },
-  "8": {
-    "plain": {
-      "slots": [
+      ]
+    },
+    "8": {
+      "plain": [
         {
           "ms": {
             "draft": 2.419979323058847,
@@ -203,12 +174,7 @@ window.roundTimings = {
           "tokens": 30.80252802841405
         }
       ],
-      "round_ms": 37.69071218089462,
-      "round_tokens": 30.80252802841405,
-      "full_tps": 818.1736023876844
-    },
-    "2dsd": {
-      "slots": [
+      "2dsd": [
         {
           "ms": {
             "draft": 9.474039910058819,
@@ -242,10 +208,28 @@ window.roundTimings = {
           },
           "tokens": 22.676479215279578
         }
-      ],
-      "round_ms": 176.4435087931494,
-      "round_tokens": 66.82190862933194,
-      "full_tps": 380.13261580475057
+      ]
     }
+  };
+
+  // The six shared benchmarks run from GSM8K through MT-Bench. Exclude
+  // LiveCodeBench even when its cell has completed for a particular method.
+  const mean=(rows,column)=>rows.reduce((s,row)=>s+row[column],0)/rows.length;
+  function scale(c,index,profile){
+    const rows=window.measurements.values[2*Number(c)][index].slice(0,6);
+    const total_tps=mean(rows,1)/2;
+    const round_ms=mean(rows,3);
+    const round_tokens=total_tps*round_ms/1000;
+    const profiledMs=profile.reduce((t,step)=>t+Object.values(step.ms).reduce((s,v)=>s+v,0),0);
+    const profiledTokens=profile.reduce((n,step)=>n+step.tokens,0);
+    const slots=profile.map(step=>({
+      ms:Object.fromEntries(Object.entries(step.ms).map(([k,v])=>[k,v*round_ms/profiledMs])),
+      tokens:step.tokens*round_tokens/profiledTokens
+    }));
+    return {total_tps,round_ms,round_tokens,slots};
   }
-};
+  return Object.fromEntries(Object.entries(profiles).map(([c,p])=>[c,{
+    plain:scale(c,1,p.plain),
+    '2dsd':scale(c,2,p['2dsd'])
+  }]));
+})();

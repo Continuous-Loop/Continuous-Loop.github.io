@@ -24,6 +24,9 @@
 .lesson-canvas .phase{fill:var(--faint)}
 .lesson-canvas .grid{stroke:var(--separator);stroke-dasharray:3 4}
 #pass-wait .unit-grid{pointer-events:none}
+#pass-wait [data-commit]{pointer-events:none}
+#pass-wait .commit-edge{stroke:var(--link);stroke-width:2}
+#pass-wait .commit-label{paint-order:stroke;stroke:var(--raised);stroke-width:3px;stroke-linejoin:round}
 #pass-wait .unit-grid .grid{stroke:var(--other);stroke-opacity:.53}
 .lesson-canvas .on-orange{fill:#251900}
 #pass-wait .compact-tick{font-size:9px}

@@ -11,9 +11,9 @@
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js?v=79d17c5f96"></script>
   <script defer src="assets/results.js?v=a937da2cb3"></script>
-  <link rel="stylesheet" href="assets/bottlenecks.css?v=2fc44a1d88">
-  <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=a8d0bd9936"></script>
+  <link rel="stylesheet" href="assets/bottlenecks.css?v=5b075aaf62">
+  <script defer src="assets/round-timings.js?v=f99afec60f"></script>
+  <script defer src="assets/bottlenecks.js?v=e128e170e1"></script>
   <link rel="stylesheet" href="assets/roles.css?v=1bf77ced0d">
 </head>
 <body id="top">
@@ -64,12 +64,12 @@
   <div class="copy">
     <p>Those six units buy something. By the time X commits, Y has finished two passes and Z has finished one. Once the pipeline fills, a block can finish at every step. To see whether we come out ahead, we need to count <em>everything</em> committed while the pipeline runs.</p>
     <h3><span class="num">02</span> More tokens can still mean less throughput</h3>
-    <p>We ran DFlash2 and 2DSD on a single A100 with the same three-pass target and seven draft tokens per block. DFlash2 finishes a block in one step. For 2DSD we follow three consecutive steps, the time a surviving block takes to reach its final pass. Earlier blocks can commit in the first two steps, even if the new block never reaches the third.</p>
+    <p>DFlash2 and 2DSD use the same three-loop target and seven draft tokens per block. DFlash2 finishes a block in one step. For 2DSD we follow three consecutive steps, the time a surviving block takes to reach its final pass. Earlier blocks can commit in the first two steps, even if the new block never reaches the third.</p>
   </div>
   <figure class="study" id="round-cost">
     <div class="instrument">
-      <div class="strip"><h3>One round on a single GPU</h3>
-        <div class="load-picker"><span>Concurrency</span><div class="segmented" role="group" aria-label="Concurrent requests on one GPU"></div></div>
+      <div class="strip"><h3>One round per GPU</h3>
+        <div class="load-picker"><span>Concurrency</span><div class="segmented" role="group" aria-label="Concurrent requests per GPU"></div></div>
       </div>
       <div class="lesson-canvas"></div>
       <div class="playback">
@@ -81,7 +81,7 @@
       <div class="commits"></div>
       <p class="comparison"></p>
     </div>
-    <figcaption><b>One clock, two schedules.</b> Select the number of concurrent requests on one GPU. Drag the cursor to compare how many tokens have been committed by the same time. Each timeline stops after one round.</figcaption>
+    <figcaption><b>One clock, two schedules.</b> We give the first six benchmarks equal weight and exclude LiveCodeBench. At C requests per GPU, we use half the total throughput measured at 2C requests across two GPUs. Multiplying that rate by seconds per round gives the equivalent tokens per round. Stage durations and token counts per step are scaled from single-GPU profiles.</figcaption>
   </figure>
   <div class="copy">
     <p id="round-takeaway"></p>

@@ -45,7 +45,8 @@
   function example(el,W){
     const narrow=W<570,tiny=W<350;
     const L=tiny?55:narrow?69:104,R=W-8,dx=(R-L)/14,x=t=>L+t*dx;
-    const y0=110,dy=narrow?19:21,gap=10,bh=dy*3-2;
+    const firstGap=dx<18?16:0,draftY=85+firstGap;
+    const y0=draftY+25+(dx<30?17:0),dy=narrow?19:21,gap=10,bh=dy*3-2;
     const row=i=>y0+i*(3*dy+gap),floor=row(2)+bh;
     let ground='',work='';
     const guide=(i,y,k)=>{ground+=txt(L-10,y+4,k,'','end')+track(L,y-9,x(i)-L,18)};
@@ -65,12 +66,10 @@
     for(const [k,t,len] of [['pre',0,1],['core1',1,2],['core2',3,2],['core3',5,2],['tail',7,1]]){
       mark(t,len,k,29,18,'X alone · '+names[k],k.startsWith('core')?(narrow?'L'+k.at(-1):names[k]):k==='tail'?'Post':'Pre',k==='tail'?'ink on-orange':'inside');
     }
-    // The reference marker is fixed so the serial baseline remains visible during playback.
-    ground+=line(x(8),26,x(8),50,'hair')+txt(x(8)+6,42,narrow?'8 units':'Commit at 8','axis');
-    ground+=line(0,59,W,59,'hair');
-    ground+=txt(L-10,85,'Drafter','','end');
-    for(const [letter,start] of [['Y',4],['Z',9]])mark(start,1,'draft',71,20,'Draft '+letter,letter);
-    ground+=txt(x(0),85,narrow?'X ready':'X already drafted','axis');
+    ground+=line(0,draftY-26,W,draftY-26,'hair');
+    ground+=txt(L-10,draftY,'Drafter','','end');
+    for(const [letter,start] of [['Y',4],['Z',9]])mark(start,1,'draft',draftY-14,20,'Draft '+letter,letter);
+    ground+=txt(x(0),draftY,narrow?'X ready':'X already drafted','axis');
     for(const [i,letter] of ['X','Y','Z'].entries()){
       const y=row(i);
       ground+=txt(1,y+bh/2+4,narrow?letter:'Block '+letter,'strong');
@@ -90,29 +89,37 @@
         if(step<2)mark(start+3,2,'wait',y,bh,letter+' waits for '+['Y','Z'][step],narrow?'':'Wait','ink');
       }
     }
-    work+=rect(R-2,y0-2,3,bh+4,'var(--label)','Only X commits at time 14',0);
-    ground+=txt(R,85,narrow?'X at 14 ↓':'X commits at 14 ↓','bold-number','end');
+    // Reveal each label as a whole, after its own final Post-Loop.
+    const commit=(time,y1,y2,tx,ty,anchor)=>
+      '<g data-commit="'+time+'" visibility="hidden">'+line(x(time),y1,x(time),y2,'commit-edge')+
+      txt(tx,ty,'X Commits at '+time,'bold-number commit-label',anchor)+'</g>';
+    const labels=commit(8,27,49,firstGap?x(8):x(8)+7,firstGap?63:42,firstGap?'end':'start')+
+      commit(14,y0-2,y0+bh+2,R-5,dx<30?y0-7:draftY,'end');
     const view=paint(el,W,floor+3,L,R,14,ground,work,[[24,floor+2]],
       'X would finish alone at 8. In a mixed-depth batch it waits for Y from 4 to 6 and Z from 9 to 11, then commits at 14.',
-      '<g class="unit-grid">'+ticks+'</g>');
+      '<g class="unit-grid">'+ticks+'</g>'+labels);
+    const commits=el.querySelectorAll('[data-commit]');
+    const svg=el.querySelector('svg');
+    commits.forEach(node=>svg.append(node));
     const notes=[
       [1,'X enters Pre-Loop.','The GPU runs six layers to prepare X for Loop 1. Y and Z do not exist yet.'],
       [3,'X runs Loop 1.','The twelve core layers process all three positions together.'],
       [4,'Post-Loop reads out X.','The model predicts where Y should start. X still needs Loop 2 and Loop 3.'],
       [5,'X waits.','The GPU drafts Y from the first readout.'],
       [6,'X still waits.','Y must finish Pre-Loop before the blocks can share the core.'],
-      [8,'One shared batch.','X runs Loop 2 alongside Y’s Loop 1. X alone would finish at time 8.'],
+      [8,'One shared batch.','X runs Loop 2 alongside Y’s Loop 1.'],
       [9,'Post-Loop checks X and Y.','The GPU uses Y’s first prediction to start Z.'],
       [10,'X and Y wait.','The drafter prepares Z. Both older blocks still need the core.'],
       [11,'Z enters Pre-Loop.','The next batch needs inputs from all three blocks.'],
       [13,'Three depths in one batch.','X runs Loop 3, Y runs Loop 2 and Z runs Loop 1.'],
       [14,'Post-Loop checks all three blocks.','Only X has finished Loop 3. The other predictions are provisional.'],
-      [Infinity,'X commits at 14.','Y has finished Loop 2 and Z has finished Loop 1. The GPU kept working through both waits.']
+      [Infinity,'X commits.','Y has finished Loop 2 and Z has finished Loop 1. The GPU kept working through both waits.']
     ];
     const readout=el.closest('figure').querySelector('.readout');
     let prev;
     return {...view,unit:'units',label:t=>t.toFixed(2)+' units',update(t){
       view.update(t);
+      for(const node of commits)node.setAttribute('visibility',t>=Number(node.dataset.commit)?'visible':'hidden');
       const note=notes.find(a=>t<a[0]);
       if(prev!==note){readout.innerHTML='<b>'+note[1]+'</b> '+note[2];prev=note;}
     }};
@@ -124,6 +131,8 @@
     const L=tiny?94:narrow?104:114,R=W-10,x=t=>L+(R-L)*t/end;
     const dy=narrow?17:19,h=dy-4;
     const short={...names,draft:'Draft',other:'Other'};
+    // Difference of rounded counters keeps the displayed steps and total in sync.
+    const displayedSpan=(a,b)=>(Math.round(b*100)-Math.round(a*100))/100;
     const ranges=[],events=[];
     let ground='',work='',y=0;
     const axis=base=>{
@@ -140,7 +149,7 @@
     ]){
       const isTree=method===tree;
       ground+=txt(0,y+16,title,'series-name');
-      const speed=fmt(method.full_tps)+' tok/s';
+      const speed=fmt(method.total_tps)+' tok/s';
       const totals=fmt(method.round_ms)+' ms/round   ·   '+fmt(method.round_tokens)+' tokens/round';
       ground+=txt(R,y+16,narrow?speed:totals+'   ·   '+speed,'strong bold-number','end');
       if(narrow)ground+=txt(0,y+35,totals,'axis');
@@ -151,32 +160,34 @@
         ground+=txt(L-10,ty+h/2+4,narrow?short[key]:names[key],'','end');
         ground+=track(L,ty,x(method.round_ms)-L,h);
       }
-      let t=0;
+      let t=0,cumulative=0;
       for(const [i,step] of method.slots.entries()){
         const len=sum(Object.values(step.ms)),start=t;
         ground+=line(x(start),top-5,x(start),bottom+3);
         const mid=x(start+len/2);
         const room=x(start+len)-x(start);
         const tag=room>114?'Step ':'S';
-        const label=tag+(i+1)+(isTree&&room>84?' · '+fmt(len)+' ms':'');
+        const label=tag+(i+1)+(isTree&&room>84?' · '+fmt(displayedSpan(start,start+len))+' ms':'');
         ground+=txt(mid,top-13,label,'axis','middle');
         for(const [row,k] of keys.entries()){
-          // Keep the raw measurements separate and merge only the displayed interval.
+          // Scale the whole profile uniformly and combine the last two components visually.
           const ms=k==='tail'?step.ms.tail+step.ms.head:step.ms[k];
-          const info=title+' · Step '+(i+1)+' · '+names[k]+' · '+fmt(ms)+' ms ('+fmt(t)+'–'+fmt(t+ms)+' ms)';
+          const info=title+' · Step '+(i+1)+' · '+names[k]+' · '+fmt(displayedSpan(t,t+ms))+' ms ('+fmt(t)+'–'+fmt(t+ms)+' ms)';
           // The mixed-depth core uses the color of the step in this three-step window.
           const colorKey = k==='core' ? 'core'+(i+1) : k;
           if(ms>0)work+=rect(x(t),top+row*dy,x(t+ms)-x(t),h,fill(colorKey),info,1.7);
           t+=ms;
         }
         const edge=x(t);
-        const emitted={tree:isTree,time:t,amount:step.tokens};
+        const increment=displayedSpan(cumulative,cumulative+step.tokens);
+        cumulative+=step.tokens;
+        const emitted={tree:isTree,time:t,amount:increment};
         events.push(emitted);
         work+=line(edge,top-4,edge,bottom+3,'hair');
-        const marker=title+' · Step '+(i+1)+' commits '+fmt(step.tokens)+' tokens on average';
+        const marker=title+' · Step '+(i+1)+' · '+fmt(increment)+' equivalent tokens';
         work+=rect(edge-1.3,bottom-1,2.6,7,'var(--label)',marker,1);
         // Labels switch on at the end of each step. Nothing is credited mid-step.
-        ground+='<g data-count="'+(events.length-1)+'">'+txt(mid,bottom+20,'+'+fmt(step.tokens)+(narrow?'':' tokens'),'bold-number','middle')+'</g>';
+        ground+='<g data-count="'+(events.length-1)+'">'+txt(mid,bottom+20,'+'+fmt(increment)+(narrow?'':' tokens'),'bold-number','middle')+'</g>';
       }
       ground+=line(x(method.round_ms),top-4,x(method.round_ms),bottom+4);
       if(!isTree){
@@ -189,11 +200,11 @@
     }
     axis(y+5);
     const view=paint(el,W,y+12,L,R,end,ground,work,ranges,
-      c+' concurrent request'+(c==='1'?'':'s')+'. Measured mean times. DFlash2 and 2DSD deliver '+fmt(plain.round_tokens)+' and '+fmt(tree.round_tokens)+' tokens per round in '+fmt(plain.round_ms)+' and '+fmt(tree.round_ms)+' milliseconds respectively.');
+      c+' concurrent request'+(c==='1'?'':'s')+' per GPU. Scaled stages. DFlash2 and 2DSD average '+fmt(plain.round_tokens)+' and '+fmt(tree.round_tokens)+' equivalent tokens per round in '+fmt(plain.round_ms)+' and '+fmt(tree.round_ms)+' milliseconds respectively.');
     const figure=el.closest('figure'),counter=figure.querySelector('.commits');
     const counts=el.querySelectorAll('[data-count]');
     const ratio=k=>(tree[k]/plain[k]).toFixed(2)+'×';
-    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD commits <b>'+ratio('round_tokens')+'</b> as many tokens as DFlash2 per round, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('full_tps')+'</b> the throughput.';
+    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD averages <b>'+ratio('round_tokens')+'</b> as many equivalent tokens per round as DFlash2, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('total_tps')+'</b> the throughput.';
     let last=-1;
     return {...view,unit:'ms',label:t=>t.toFixed(2)+' ms',update(t){
       view.update(t);
@@ -203,7 +214,7 @@
       last=done.length;
       counts.forEach((node,j)=>node.setAttribute('visibility',hit(events[j])?'visible':'hidden'));
       const value=k=>fmt(sum(done.filter(e=>e.tree===k).map(e=>e.amount)));
-      counter.innerHTML='<span>Tokens committed so far</span><span>DFlash2 <b>'+value(false)+'</b></span><span>2DSD <b>'+value(true)+'</b></span>';
+      counter.innerHTML='<span>Equivalent tokens so far</span><span>DFlash2 <b>'+value(false)+'</b></span><span>2DSD <b>'+value(true)+'</b></span>';
     }};
   }
 
@@ -494,5 +505,5 @@
   const coreTime=(c,method)=>fmt(sum(metrics[c][method].slots.map(slot=>
     sum(Object.entries(slot.ms).filter(([k])=>k.startsWith('core')).map(([,ms])=>ms)))));
   document.getElementById('round-takeaway').textContent=
-    'As concurrency rises from 1 to '+high+', the ratio of tokens per round changes from '+factor(1,'round_tokens')+'× to '+factor(high,'round_tokens')+'×. The time ratio grows from '+factor(1,'round_ms')+'× to '+factor(high,'round_ms')+'×. Look at the core alone. At '+high+' requests, the three mixed batches take '+coreTime(high,'2dsd')+' ms, compared with '+coreTime(high,'plain')+' ms for the three passes of DFlash2.';
+    'As concurrency rises from 1 to '+high+', the ratio of tokens per round changes from '+factor(1,'round_tokens')+'× to '+factor(high,'round_tokens')+'×. The time ratio grows from '+factor(1,'round_ms')+'× to '+factor(high,'round_ms')+'×. Look at the core alone. At '+high+' requests, the three mixed batches account for an estimated '+coreTime(high,'2dsd')+' ms, compared with '+coreTime(high,'plain')+' ms for the three loops of DFlash2.';
 })();
