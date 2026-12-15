@@ -17,7 +17,7 @@
   const track = (x,y,w,h) => rect(x,y,w,h,'var(--faint)');
   const fill = (name,figure='pass-wait') => name==='wait'?'url(#'+figure+'-reveal-wait)':'var('+ink[name]+')';
   const key = ['draft','pre','core1','core2','core3','tail','wait'];
-  document.querySelector('#pass-wait .lesson-key').innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+(k==='wait'?'Block waits':names[k])+'</span>').join('');
+  document.querySelector('#pass-wait .lesson-key').innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+(k==='wait'?'Waiting':names[k])+'</span>').join('');
 
   // Background labels stay visible. Colored work and commit marks share the same playhead.
   function paint(el,W,H,L,R,end,base,blocks,ranges,description,overlay=''){
@@ -276,7 +276,7 @@
     panel.querySelector('.lesson-key').innerHTML=key.slice(0,-2).map(k=>
       '<span>'+swatch(ink[k])+names[k]+'</span>').join('')+
       '<span>'+swatch('--review')+preVerify+'</span><span>'+swatch(ink.tail)+finalVerify+'</span>'+
-      '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Wait</span>';
+      '<span>'+swatch(ink.other)+'Other</span><span><i class="hatch"></i>Waiting</span>';
     let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
     let work='',overlay='';
     for(const gpu of [0,1]){
