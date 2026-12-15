@@ -207,37 +207,47 @@
   }
 
   // [block, physical GPU, job, start, successive stage boundaries].
-  // Start with X's second pass and shallow review. End at A's verdict on U,
-  // with B already in pass 2 of V. Only a dependency wait interrupts the work.
-  const handoffJobs=[
-    ['X',0,'verify', 0, 5.2, 17.3, 21.2, 22.2],
-    ['Y',0,'verify', 24.2, 37.4, 51.9, 55.8, 56.7],
-    ['Z',0,'review', 56.7, 63.5, 64.3],
-    ['U',0,'draft', 64.3, 67.8, 72.6, 82.1],
-    ['U',0,'verify', 82.1, 95, 105.6, 113, 113.9],
-    ['X',1,'review', 0, 5.5, 6.3],
-    ['Y',1,'draft', 6.3, 9.7, 14.6, 24.2],
-    ['Y',1,'review', 24.2, 31, 31.9],
-    ['Z',1,'draft', 31.9, 35.3, 40.2, 49.7],
-    ['Z',1,'verify', 49.7, 62.6, 75.8, 81.6, 82.5],
-    ['U',1,'review', 82.5, 89.1, 90],
-    ['V',1,'draft', 90, 93.4, 98.2, 107.8],
-    ['V',1,'verify', 107.8, 120.8]
-  ];
+  // Use one visual unit for a core pass across both devices. Vary the draft
+  // duration to show both orders of arrival without resizing any core pass.
+  function handoffSchedule(){
+    const pass=12,pre=5,coda=5,head=2;
+    const rows=[];
+    function add(id,gpu,job,start,...durations){
+      const row=[id,gpu,job,start];
+      for(const dt of durations)row.push(row.at(-1)+dt);
+      rows.push(row);
+      return row.at(-1);
+    }
+    let verifier=0,reviewStart=0,parent='X';
+    let verdict=add(parent,verifier,'verify',0,pass,pass,coda,head);
+    for(const [child,draft] of [['Y',9],['Z',5],['U',4],['V',3]]){
+      const producer=1-verifier;
+      const draftStart=add(parent,producer,'review',reviewStart,coda,head);
+      const first=add(child,producer,'draft',draftStart,draft,pre,pass);
+      if(first<verdict)verifier=producer;
+      reviewStart=Math.max(first,verdict);
+      verdict=add(child,verifier,'verify',first,pass,pass,coda,head);
+      parent=child;
+    }
+    return rows;
+  }
+  const handoffJobs=handoffSchedule();
   function roleTimeline(el,W){
     const panel=el.closest('figure');
     const sequence={
       draft:['draft','pre','core1'],review:['tail','head'],verify:['core2','core3','tail','head']
     };
     const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C',head:'H'};
-    const words={draft:'Draft',pre:'Pre'};
+    const words={pre:'Pre'};
     const jobs={draft:'Draft',review:'Review',verify:'Verify'};
     const short={draft:'Draft',review:'Rev',verify:'Verify'};
     const get=(id,job)=>handoffJobs.find(r=>r[0]===id&&r[2]===job);
+    // End both lanes at U's verdict. Only the right edge cuts through a pass.
     const end=get('U','verify').at(-1);
     const narrow=W<580,tiny=W<400;
     const L=tiny?42:narrow?52:64,R=W-4;
-    const x=t=>L+(R-L)*Math.min(t,end)/end;
+    const scale=(R-L)/end;
+    const x=t=>L+scale*t;
     const top=53,h=narrow?31:39,gap=16,bottom=top+h*2+gap;
     const decisionY=bottom+57;
     panel.querySelector('.lesson-key').innerHTML=key.map(k=>{
@@ -258,19 +268,20 @@
         work+=bar.replace('<rect ','<rect data-stage="wait" ');
       }
       for(const [id,,job,...times] of lane){
-        const a=x(times[0]),b=x(times.at(-1)),room=b-a;
+        const a=x(times[0]),b=x(Math.min(end,times.at(-1))),room=b-a;
         const label=jobs[job]+' '+id;
-        const text=room>=label.length*6.5+3?label:
+        const text=room<11?'':room>=label.length*6.5+3?label:
           room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'&&id!=='X'?'':id;
         if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
-        for(const [i,k] of sequence[job].slice(0,times.length-1).entries()){
-          const left=x(times[i]),width=x(times[i+1])-left;
+        for(const [i,k] of sequence[job].entries()){
+          if(times[i]>=end)break;
+          const left=x(times[i]),width=scale*(times[i+1]-times[i]);
           const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+names[k];
           const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
           const word=width>=38&&words[k]?words[k]:letters[k];
-          const tag=width<12&&k.startsWith('core')?k.slice(-1):word;
-          if(width>7)work+=txt(left+width/2,y+h/2+4,tag,
+          const tag=width<12&&k.startsWith('core')?'':word;
+          if(tag&&width>7&&times[i+1]<=end)work+=txt(left+width/2,y+h/2+4,tag,
             (k==='tail'?'ink':'inside')+(width<15?' slim':''),'middle');
         }
       }
@@ -280,7 +291,7 @@
       return {id,first:draft.at(-1),swap:draft[1]===verifier,verifier:verifier?'B':'A'};
     });
     for(const {id,first,swap,verifier} of turns){
-      const cx=x(first),labelX=Math.min(cx,W-(tiny?17:24)),cls=swap?'switch':'keep';
+      const cx=x(first),labelX=Math.min(cx,W-(tiny?18:25)),cls=swap?'switch':'keep';
       overlay+='<g class="handoff-mark '+cls+'" data-at="'+first+'">'+
         line(cx,top+h+1,cx,top+h+gap-1,'decision-pin')+
         line(cx,bottom+21,cx,decisionY-15,'decision-pin')+
@@ -288,7 +299,10 @@
         txt(labelX,decisionY+17,tiny?verifier:'GPU '+verifier,'next-gpu','middle')+'</g>';
     }
     ground+=txt(0,decisionY+17,'Verifier','axis','start');
-    const view=paint(el,W,decisionY+24,L,R,end,ground,work,[[top-4,bottom+4]],
+    // Clip the drawing, keeping the last pass at its full width underneath.
+    ground+='<defs><clipPath id="handoff-window"><rect x="'+L+'" y="'+top+'" width="'+(R-L)+'" height="'+(bottom-top)+'"/></clipPath></defs>';
+    const windowed='<g clip-path="url(#handoff-window)">'+work+'</g>';
+    const view=paint(el,W,decisionY+24,L,R,end,ground,windowed,[[top-4,bottom+4]],
       'ContinuousLoop. A runs pass 2 of X as B begins its review. A keeps verification for Y. B takes Z, A takes U, and B takes V.',overlay);
     const markers=[...el.querySelectorAll('[data-at]')];
     const steps=[
