@@ -206,120 +206,151 @@
     }};
   }
 
-  // Both drawings replay the same abstract jobs, starting after the first pass of X.
-  // Coda + head always issue together. A decision uses the end of the whole readout.
+  // [block, physical GPU, job, start/end pairs]. Keep the recording's four
+  // decisions, completing the first and last blocks on the same relative axis.
+  // Separate near-coincident edges so pass 3 and pass 1 don't look synchronized.
+  const handoffJobs=[
+    ['X',0,'draft', 0, 3.3, 3.3, 8.2, 8.2, 17.8],
+    ['X',0,'verify', 18.2, 30.8, 31.5, 42.9, 42.9, 46.8, 46.8, 47.8],
+    ['Y',0,'verify', 50.5, 63, 63.1, 77.5, 77.5, 81.4, 81.4, 82.3],
+    ['Z',0,'review', 83.3, 89.1, 89.1, 89.9],
+    ['U',0,'draft', 90.1, 93.4, 93.4, 98.2, 98.2, 107.7],
+    ['U',0,'verify', 108.1, 120.6, 121.3, 131.2, 131.2, 138.6, 138.6, 139.5],
+    ['X',1,'review', 25.6, 31.1, 31.1, 31.9],
+    ['Y',1,'draft', 32.1, 35.3, 35.3, 40.2, 40.2, 49.8],
+    ['Y',1,'review', 50.9, 56.6, 56.6, 57.5],
+    ['Z',1,'draft', 57.6, 60.9, 60.9, 65.8, 65.8, 75.3],
+    ['Z',1,'verify', 75.7, 88.2, 89, 101.4, 101.4, 107.2, 107.2, 108.1],
+    ['U',1,'review', 109.2, 114.7, 114.7, 115.6],
+    ['V',1,'draft', 115.7, 119, 119, 123.8, 123.8, 133.4],
+    ['V',1,'verify', 133.8, 146.4, 147.2, 159.7, 159.7, 165.4, 165.4, 166.3]
+  ];
+  // Only the exposed portions of transfers and state updates can occupy a lane.
+  // Merge concurrent work, then separate those spans from a dependency wait.
+  const handoffOther=[
+    [
+      [0,5.532], [18.068,18.13], [18.073,18.502], [30.836,31.125],
+      [30.853,31.468], [49.263,49.638], [49.924,50.452], [63.026,63.281],
+      [82.429,82.771], [83.107,83.214], [90.126,90.316], [107.959,108.024],
+      [107.96,108.397], [120.659,120.959], [120.674,121.288], [139.612,139.94]
+    ],
+    [
+      [24.79,25.133], [25.469,25.585], [32.056,32.253], [50.017,50.08],
+      [50.019,50.372], [50.104,50.709], [50.722,50.802], [57.635,63.292],
+      [75.518,75.95], [75.52,75.596], [88.261,88.549], [88.285,88.898],
+      [108.254,108.587], [109.053,109.171], [115.73,115.914], [133.649,134.063],
+      [133.651,133.723], [146.524,147.132]
+    ]
+  ];
+  function handoffGaps(lane,gpu,waits){
+    const occupied=[];
+    for(const row of lane){
+      const times=row.slice(3);
+      for(let i=0;i<times.length;i+=2)occupied.push([times[i],times[i+1]]);
+    }
+    const extra=handoffOther[gpu];
+    const edges=[...new Set([...occupied,...extra,...waits].flat())].sort((a,b)=>a-b);
+    const out=[];
+    for(let i=1;i<edges.length;i++){
+      const a=edges[i-1],b=edges[i];
+      const spans=([l,r])=>l<=a&&r>=b;
+      if(occupied.some(spans))continue;
+      // Apart from explicit stalls, short gaps are scheduling and handoff costs.
+      const type=waits.some(spans)&&!extra.some(spans)?'wait':'other';
+      const prev=out.at(-1);
+      if(prev&&prev[0]===type&&prev[2]===a)prev[2]=b;
+      else out.push([type,a,b]);
+    }
+    return out;
+  }
   function roleTimeline(el,W){
-    const small=W<600,tiny=W<415;
-    const L=tiny?43:small?54:63,R=W-5;
-    const h=tiny?27:32,gap=9;
-    const upper=56,span=2*h+gap+91,lower=upper+span;
-    const read=['tail','head'],draft=['draft','pre','core1'];
-    const cost={tail:4,head:2,draft:4,pre:3,core1:5};
-    const length={X:[9,9],Y:[8,7],Z:[6,6]};
-    const tag={tail:'C',head:'H',draft:'Draft',pre:'Pre',core1:'P1',core2:'P2',core3:'P3',wait:'Wait'};
-    const mini={tail:'C',head:'H',draft:'D',pre:'P',core1:'1',core2:'2',core3:'3',wait:''};
-    function schedule(adaptive){
-      const lanes=[[],[]],notes=[],gates=[];
-      const put=(gpu,start,stages,block,job)=>{
-        const begin=start;
-        for(const k of stages){
-          const dur=k==='core2'?length[block][0]:k==='core3'?length[block][1]:cost[k];
-          lanes[gpu].push({start,end:start+dur,k,block,job});start+=dur;
-        }
-        notes.push({gpu,begin,end:start,block,job});
-        return start;
-      };
-      const idle=(gpu,start,end)=>{if(start<end)lanes[gpu].push({k:'wait',start,end});};
-      let f=0,at=0,early=false,finish;
-      for(const [i,parent] of ['X','Y','Z'].entries()){
-        const child=['Y','Z','U'][i],d=1-f;
-        // On a switch the verifier starts pass 2 immediately. It must have both
-        // this result and the prior verdict before it may issue pass 3.
-        const second=at+length[parent][0];
-        if(early && second<gates.at(-1).verdict)throw Error('illustration requires pass 2 to span the verdict');
-        const verdict=put(f,at,['core2','core3',...read],parent,'Verify');
-        const review=put(d,early?gates.at(-1).verdict:at,read,parent,'Review');
-        const first=put(d,review,draft,child,'Draft');
-        const swap=adaptive && first<verdict;
-        gates.push({first,verdict,swap});
-        if(!swap)idle(d,first,verdict);
-        idle(f,verdict,first);
-        at=swap?first:Math.max(first,verdict);
-        if(swap)f=d;
-        early=swap;finish=verdict;
+    const panel=el.closest('figure');
+    const sequence={
+      draft:['draft','pre','core1'],review:['tail','head'],verify:['core2','core3','tail','head']
+    };
+    const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C',head:'H'};
+    const words={draft:'Draft',pre:'Pre'};
+    const jobs={draft:'Draft',review:'Review',verify:'Verify'};
+    const short={draft:'Draft',review:'Rev',verify:'Verify'};
+    const get=(id,job)=>handoffJobs.find(r=>r[0]===id&&r[2]===job);
+    const end=get('V','verify').at(-1);
+    const narrow=W<580,tiny=W<400;
+    const L=tiny?42:narrow?52:64,R=W-4;
+    const x=t=>L+(R-L)*t/end;
+    const top=53,h=narrow?31:39,gap=16,bottom=top+h*2+gap;
+    const decisionY=bottom+57;
+    panel.querySelector('.lesson-key').innerHTML=[...key.slice(0,-1),'other','wait'].map(k=>{
+      if(k==='wait')return '<span><i class="hatch"></i>Wait</span>';
+      const label=k==='other'?'Other':names[k]+(k.startsWith('core')?'':' ('+letters[k]+')');
+      return '<span><i style="--ink:var('+ink[k]+')"></i>'+label+'</span>';
+    }).join('');
+    let ground=txt(0,16,'ContinuousLoop','series-name')+txt(R,16,'Relative time →','axis','end');
+    let work='',overlay='';
+    for(const gpu of [0,1]){
+      const y=top+gpu*(h+gap);
+      const lane=handoffJobs.filter(r=>r[1]===gpu);
+      ground+=txt(0,y+h/2+4,gpu?'GPU B':'GPU A','strong');
+      // A has a verdict on X before B has finished Y. Later decisions switch.
+      const waits=gpu===0?[[get('X','verify').at(-1),get('Y','draft').at(-1)]]:[];
+      const gaps=handoffGaps(lane,gpu,waits);
+      const first=Math.min(lane[0][3],gaps[0][1]),last=Math.max(lane.at(-1).at(-1),gaps.at(-1)[2]);
+      ground+=track(x(first),y,x(last)-x(first),h);
+      for(const [k,a,b] of gaps){
+        const tip=(gpu?'GPU B':'GPU A')+(k==='wait'?' · Wait for Y’s first pass':' · Other');
+        const bar=rect(x(a),y,x(b)-x(a),h,fill(k,'handoff'),tip,0);
+        work+=bar.replace('<rect ','<rect data-stage="'+k+'" ');
       }
-      return {lanes,notes,gates,finish};
+      for(const [id,,job,...times] of lane){
+        const a=x(times[0]),b=x(times.at(-1)),room=b-a;
+        const label=jobs[job]+' '+id;
+        const text=room>=label.length*6.5+3?label:
+          room>=short[job].length*5.7+11?short[job]+' '+id:job==='review'?'':id;
+        if(text)ground+=txt((a+b)/2,gpu?bottom+17:top-10,text,room<48?'axis tight':'axis','middle');
+        for(const [i,k] of sequence[job].entries()){
+          const left=x(times[i*2]),width=x(times[i*2+1])-left;
+          const tip=(gpu?'GPU B':'GPU A')+' · '+label+' · '+names[k];
+          const bar=rect(left,y,width,h,fill(k),tip,Math.min(2.8,width*.09));
+          work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
+          const word=width>=38&&words[k]?words[k]:letters[k];
+          const tag=width<12&&k.startsWith('core')?k.slice(-1):word;
+          if(width>7)work+=txt(left+width/2,y+h/2+4,tag,
+            (k==='tail'?'ink':'inside')+(width<15?' slim':''),'middle');
+        }
+      }
     }
-    const models=[schedule(false),schedule(true)];
-    const end=models[0].finish,x=t=>L+t*(R-L)/end;
-    let ground='',work='';
-    const ranges=[];
-    const figure=el.closest('figure');
-    const legend=figure.querySelector('.lesson-key');
-    legend.innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+
-      ({draft:small?'Draft (D)':'Draft',pre:small?'Prelude (P)':'Prelude',tail:'Coda (C)',head:'LM head (H)',wait:'Wait'}[k]||names[k])+'</span>').join('');
-    const row=(top,gpu)=>top+(h+gap)*gpu;
-    for(const [j,m] of models.entries()){
-      const top=j?lower:upper,bottom=row(top,1)+h;
-      ranges.push([top-4,bottom+4]);
-      const title=j?'ContinuousLoop':'RelayLoop';
-      ground+=txt(0,top-39,title,'series-name');
-      ground+=txt(R,top-39,j?(tiny?'Conditional':'Async · conditional switching'):(tiny?'Async · fixed':'Async · fixed roles'),'axis','end');
-      for(const [gpu,items] of m.lanes.entries()){
-        const y=row(top,gpu);
-        const device='GPU '+(gpu?'B':'A');
-        ground+=txt(0,y+h/2+4,device,'strong');
-        ground+=track(L,y,x(m.finish)-L,h);
-        for(const {start,end:stop,k,block,job} of items){
-          const w=x(stop)-x(start),isWait=k==='wait';
-          const info=device+' · '+(isWait?(j?'Wait for Z’s first pass':'Wait for the verdict'):job+' '+block+' · '+names[k]);
-          const fits=w>(small?6:7)*tag[k].length+4;
-          const label=fits?tag[k]:mini[k];
-          work+=rect(x(start),y,Math.max(1,w-(small?1:2)),h,fill(k,'handoff'),info,small?2:3);
-          if(label && w>6)work+=txt(x(start)+w/2-.5,y+h/2+4,label,
-            (isWait||k==='tail'?'ink':'inside')+(w<10?' micro':w<21?' slim':''),'middle');
-        }
-      }
-      for(const {gpu,begin,end:stop,block,job} of m.notes){
-        const w=x(stop)-x(begin);
-        const label=job+' '+block;
-        const text=w>(small?5.9:6.6)*label.length+4?label:job==='Review'?(w>=35?'Rev ':'R ')+block:block;
-        ground+=txt(x((begin+stop)/2),gpu?bottom+17:top-12,text,w<28?'axis tight':'axis','middle');
-      }
-      for(const [idx,{first,verdict,swap}] of m.gates.entries()){
-        const mark=t=>line(x(t),top-6,x(t),bottom+4,'grid');
-        ground+=mark(verdict);
-        if(j&&idx<2)ground+=mark(first);
-        if(j&&idx<2){
-          const t=swap?first:verdict,kind=swap?'Switch':'Keep';
-          const cy=bottom+39;
-          ground+=line(x(t),bottom+4,x(t),cy-12,'decision-pin');
-          ground+=txt(x(t),cy,kind,'bold-number','middle');
-        }
-      }
-      if(!j)ground+=line(0,bottom+34,W,bottom+34,'hair');
+    const turns=['Y','Z','U','V'].map(id=>{
+      const draft=get(id,'draft'),verifier=get(id,'verify')[1];
+      return {id,first:draft.at(-1),swap:draft[1]===verifier,verifier:verifier?'B':'A'};
+    });
+    for(const {id,first,swap,verifier} of turns){
+      const cx=x(first),cls=swap?'switch':'keep';
+      overlay+='<g class="handoff-mark '+cls+'" data-at="'+first+'">'+
+        line(cx,top+h+1,cx,top+h+gap-1,'decision-pin')+
+        line(cx,bottom+21,cx,decisionY-15,'decision-pin')+
+        txt(cx,decisionY,swap?'Switch':'Keep','action','middle')+
+        txt(cx,decisionY+17,tiny?verifier:'GPU '+verifier,'next-gpu','middle')+'</g>';
     }
-    const baseline=lower+h*2+gap+59;
-    ground+=line(L,baseline,R,baseline,'hair');
-    ground+='<path class="time-tip" d="M'+(R-6)+' '+(baseline-3)+'l6 3-6 3Z"/>';
-    ground+=txt(R,baseline+18,'Relative time','axis','end');
-    const view=paint(el,W,baseline+23,L,R,end,ground,work,ranges,
-      'RelayLoop keeps GPU A as verifier. ContinuousLoop lets B start pass 2 of Y before A returns X, then keeps B as verifier for Z.');
-    const [one,two]=models[1].gates;
-    const script=[
-      [one.first,'Two GPUs, two blocks.','A verifies X. B reviews X, drafts Y and runs its prelude and first pass.'],
-      [one.verdict,'Pass 1 wins.','Look at GPU B. It waits above, but starts pass 2 of Y below while A finishes X.'],
-      [two.verdict,'Switch roles.','Below, A reviews Y from its first-pass states and drafts Z. B is already partway through verifying Y.'],
-      [two.first,'The verdict wins this time.','B has finished Y. It can filter Z before pass 2 as soon as A sends the first-pass states.'],
-      [models[1].finish,'Keep the new roles.','B runs passes 2 and 3 of Z. A reviews Z and prepares U. Neither GPU switches back.'],
-      [Infinity,'Three blocks verified.','The lower schedule finishes Z first. The verifier changed once, when B took the second pass of Y.']
+    ground+=txt(0,decisionY+17,'Verifier','axis','start');
+    const view=paint(el,W,decisionY+24,L,R,end,ground,work,[[top-4,bottom+4]],
+      'ContinuousLoop. A keeps verification for Y. B takes Z, A takes U, and B takes V.',overlay);
+    const markers=[...el.querySelectorAll('[data-at]')];
+    const steps=[
+      [get('X','review')[3],'GPU A starts X.','A drafts X and runs the first pass. B will use that pass to review X.'],
+      [turns[0].first,'B prepares Y.','A verifies X while B reviews X and drafts Y. Watch which GPU finishes first.'],
+      [turns[1].first,'Keep A.','The verdict on X is ready when B finishes pass 1 of Y. A takes Y for pass 2. B keeps drafting.'],
+      [turns[2].first,'Switch to B.','B finishes pass 1 of Z before A has the verdict on Y. B starts pass 2 of Z. A takes over drafting once Y is settled.'],
+      [turns[3].first,'Switch to A.','B has finished pass 3 of Z, but its verdict is still pending. A starts pass 2 of U.'],
+      [end,'Switch to B.','B finishes pass 1 of V while A is still reading out U. B keeps V and starts pass 2.'],
+      [Infinity,'One keep, three switches.','A verifies X and Y. Verification then moves to B for Z, back to A for U, and to B for V.']
     ];
-    const note=figure.querySelector('.readout');
+    const note=panel.querySelector('.readout');
+    const step=t=>steps.find(row=>t<row[0]);
     let prev;
-    return {...view,unit:'units',label:t=>script.find(a=>t<a[0])[1],update(t){
+    return {...view,unit:'units',label:t=>step(t)[1],update(t){
       view.update(t);
-      const item=script.find(a=>t<a[0]);
-      if(prev!==item){note.innerHTML='<b>'+item[1]+'</b> '+item[2];prev=item;}
+      for(const marker of markers)marker.classList.toggle('pending',t<Number(marker.dataset.at));
+      const item=step(t);
+      if(item!==prev){note.innerHTML='<b>'+item[1]+'</b> '+item[2];prev=item;}
     }};
   }
 

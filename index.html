@@ -13,9 +13,8 @@
   <script defer src="assets/results.js?v=a937da2cb3"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=9e9eecfa28">
   <script defer src="assets/round-timings.js?v=e7ffa76251"></script>
-  <script defer src="assets/bottlenecks.js?v=7f719ebd8b"></script>
-  <link rel="stylesheet" href="assets/roles.css?v=00fb192703">
-  <script defer src="assets/roles.js?v=ba1cba33a7"></script>
+  <script defer src="assets/bottlenecks.js?v=5189f9506c"></script>
+  <link rel="stylesheet" href="assets/roles.css?v=c05f45f499">
 </head>
 <body id="top">
 <nav class="nav" aria-label="Main navigation">
@@ -130,8 +129,8 @@
 <section id="switch" class="wide">
   <div class="copy">
     <h2>Who takes the next block?</h2>
-    <p>Watch GPU B at the end of Y’s first pass. It has the hidden states it needs for pass 2. GPU A is still finishing X. In asynchronous RelayLoop, B waits because pass 2 belongs to A.</p>
-    <p><b>ContinuousLoop lets B take the next pass.</b> If the verdict on X is still pending, B runs pass 2 of Y immediately. Once A finishes X, it uses Y’s first-pass states to review Y and draft Z. The GPUs have exchanged jobs.</p>
+    <p>GPU A is finishing X. GPU B has already drafted Y and run its first pass. Should B hand Y to A or keep going?</p>
+    <p><b>ContinuousLoop makes that call at the end of pass 1.</b> If A’s verdict on X is ready, A takes Y and B keeps drafting. If the verdict is still pending, B starts pass 2 of Y right away. Once A finishes X, it reviews Y and drafts Z. The GPUs have switched roles.</p>
   </div>
   <figure id="handoff" class="study">
     <div class="instrument">
@@ -139,58 +138,17 @@
       <div class="legend lesson-key"></div>
       <div class="playback">
         <button class="play" type="button">Play</button>
-        <input type="range" min="0" step="any" aria-label="Relative time in the two schedules">
+        <input type="range" min="0" step="any" aria-label="Relative time in ContinuousLoop">
         <output hidden></output>
-        <button type="button" class="replay" aria-label="Replay the two schedules">↺</button>
+        <button type="button" class="replay" aria-label="Replay the role changes">↺</button>
       </div>
       <p class="readout"></p>
     </div>
-    <figcaption><b>Follow Y’s second pass.</b> In the upper schedule, it starts on A after X finishes. Below, B starts it while A is still working on X. When Z comes along, B finishes verifying Y first and keeps its new role. The two schedules use the same illustrative stage lengths. Every review hits here. Transfers and host overhead are omitted.</figcaption>
+    <figcaption><b>Watch the end of P1.</b> The verifier can finish P3 and still be working on the coda or the LM head. Until the verdict is ready, the other GPU can take the next pass.</figcaption>
   </figure>
   <div class="copy">
-    <h3>Two decisions, at different times</h3>
-    <p><b>Which GPU runs pass 2?</b> We check two signals. One arrives when the first pass of Y finishes. The other arrives when the host can read X’s final predictions. We switch only if the first pass is ready and the verdict is pending. If the verdict arrives first or both signals are visible together, A keeps verifying and B keeps drafting. The roles also stay put when there is no parent block to verify.</p>
-    <p><b>Which requests reach pass 3?</b> For each request, we compare the shallow review of X with the final verdict on X. Both the number of accepted drafts and the next token must agree. If the review predicted <b>A B K</b> and the verdict says <b>A B J</b>, the length is right, but a block drafted from K cannot follow J.</p>
-  </div>
-  <figure id="decision" class="study">
-    <div class="instrument">
-      <div class="strip">
-        <h3>Follow two requests</h3>
-        <div class="segmented" role="group" aria-label="Handoff scenario">
-          <button type="button" data-scenario="swap">Switch</button>
-          <button type="button" data-scenario="stay">Keep</button>
-          <button type="button" data-scenario="miss" class="on">Switch + miss</button>
-        </div>
-      </div>
-      <div class="signals">
-        <div><span>X · final verdict</span><strong id="verdict-signal"></strong></div>
-        <div><span>Y · pass 1</span><strong id="pass-signal"></strong></div>
-      </div>
-      <div class="verdict-line"></div>
-      <div class="machines">
-        <div class="machine"><b>GPU A</b><div class="jobs"></div></div>
-        <div class="machine"><b>GPU B</b><div class="jobs"></div></div>
-        <span class="role verify-role">Verify</span>
-        <span class="role draft-role">Draft</span>
-      </div>
-      <table class="check-pairs">
-        <thead><tr><th>Request</th><th>Review of X</th><th>Verdict on X</th><th>Next block</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <div class="turns" role="group" aria-label="Decision steps"></div>
-      <div class="decision-controls">
-        <button class="play" type="button">Play</button>
-        <button type="button" class="previous" aria-label="Previous step">←</button>
-        <span class="step-name"></span>
-        <button type="button" class="next" aria-label="Next step">→</button>
-        <button type="button" class="replay" aria-label="Replay the decision">↺</button>
-      </div>
-      <p class="readout" aria-live="polite"></p>
-    </div>
-    <figcaption><b>Try Switch + miss.</b> B has already started pass 2 for both requests when X rules out Y₂. Only Y₁ continues to pass 3. A drafts Z₁ and rebuilds Y₂ from J in the same batch.</figcaption>
-  </figure>
-  <div class="copy">
-    <p>Switching buys time only when pass 2 can overlap work on X. On a miss, we spend an extra pass on a block we discard. When the verdict is already available, the verifier can filter the batch <em>before</em> pass 2.</p>
+    <p><b>Which requests reach pass 3?</b> On a switch, the new verifier runs pass 2 for the whole batch. Once the verdict arrives, each request needs a match on both the accepted length and the next token. If the review predicted <b>A B K</b> and the verdict says <b>A B J</b>, the length is right, but a block drafted from K cannot follow J. We discard that request’s speculative work and draft again from J.</p>
+    <p>Keeping the same verifier lets us filter misses before pass 2. Switching lets us overlap pass 2 with the previous block’s final readout, at the cost of an extra pass on misses.</p>
     <p>The handoff also has a memory cost. Passes share weights, but each pass has its own attention and convolution history. We keep both GPUs up to date as blocks advance. Speculative updates stay separate until the parent verdict confirms the prefix.</p>
   </div>
 </section>
