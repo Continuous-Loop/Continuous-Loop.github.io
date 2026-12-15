@@ -6,16 +6,16 @@
   const sum = xs => xs.reduce((a,b) => a+b,0);
   const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
   const ink = {draft:'--draft',pre:'--pre',core1:'--pass1',core2:'--pass2',core3:'--pass3',
-    tail:'--read',head:'--head',other:'--other'};
+    tail:'--read',other:'--other'};
   const names = {draft:'DFlash2 draft',pre:'Prelude',core1:'Core pass 1',core2:'Core pass 2',
-    core3:'Core pass 3',core:'Mixed core',tail:'Coda',head:'LM head',other:'Other time',wait:'Waiting for the next batch'};
+    core3:'Core pass 3',core:'Mixed core',tail:'Coda+head/review',other:'Other time',wait:'Waiting for the next batch'};
   const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
   const txt = (x,y,s,cls='',anchor='start') => '<text x="'+x+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+esc(s)+'</text>';
   const line = (x,y,x2,y2,cls='grid') => '<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" class="'+cls+'"/>';
   const rect = (x,y,w,h,fill,tip='',r=3) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+Math.min(w/3,r)+'" fill="'+fill+'"'+(tip?' data-tip="'+esc(tip)+'"':'')+'/>';
   const track = (x,y,w,h) => rect(x,y,w,h,'var(--faint)');
   const fill = (name,figure='pass-wait') => name==='wait'?'url(#'+figure+'-reveal-wait)':'var('+ink[name]+')';
-  const key = ['draft','pre','core1','core2','core3','tail','head','wait'];
+  const key = ['draft','pre','core1','core2','core3','tail','wait'];
   document.querySelector('#pass-wait .lesson-key').innerHTML=key.map(k=>'<span><i '+(k==='wait'?'class="hatch"':'style="--ink:var('+ink[k]+')"')+'></i>'+(k==='wait'?'Block waits':names[k])+'</span>').join('');
 
   // Background labels stay visible. Colored work and commit marks share the same playhead.
@@ -61,8 +61,8 @@
       ticks+=line(x(t),23,x(t),floor);
     }
     guide(8,38,'X alone');
-    for(const [k,t,len] of [['pre',0,1],['core1',1,2],['core2',3,2],['core3',5,2],['tail',7,.75],['head',7.75,.25]]){
-      mark(t,len,k,29,18,'X alone · '+names[k],k.startsWith('core')?'P'+k.at(-1):'');
+    for(const [k,t,len] of [['pre',0,1],['core1',1,2],['core2',3,2],['core3',5,2],['tail',7,1]]){
+      mark(t,len,k,29,18,'X alone · '+names[k],k.startsWith('core')?'P'+k.at(-1):k==='tail'?'C+H':'',k==='tail'?'ink on-orange':'inside');
     }
     // The reference marker is fixed so the serial baseline remains visible during playback.
     ground+=line(x(8),26,x(8),50,'hair')+txt(x(8)+6,42,narrow?'8 units':'Commit at 8','axis');
@@ -85,8 +85,7 @@
           mark(start,2,'core'+(p+1),y+j*dy,dy-2,tip,j===1?(narrow?'P'+(p+1):'Pass '+(p+1)):'');
         }
         const tag=letter+' · '+(p===2?'final':'intermediate');
-        mark(start+2,.75,'tail',y,bh,tag+' coda');
-        mark(start+2.75,.25,'head',y,bh,tag+' LM head');
+        mark(start+2,1,'tail',y,bh,tag+' '+names.tail,'C+H','ink on-orange');
         if(step<2)mark(start+3,2,'wait',y,bh,letter+' waits for '+['Y','Z'][step],narrow?'':'Wait','ink');
       }
     }
@@ -121,9 +120,9 @@
   function measured(el,W,c){
     const data=metrics[c], plain=data.plain, tree=data['2dsd'];
     const end=Math.max(plain.round_ms,tree.round_ms),narrow=W<625,tiny=W<390;
-    const L=tiny?72:narrow?88:114,R=W-10,x=t=>L+(R-L)*t/end;
+    const L=tiny?94:narrow?104:114,R=W-10,x=t=>L+(R-L)*t/end;
     const dy=narrow?17:19,h=dy-4;
-    const short={draft:'Draft',pre:'Prelude',core1:'Pass 1',core2:'Pass 2',core3:'Pass 3',core:'Mixed core',tail:'Coda',head:'LM head',other:'Other'};
+    const short={draft:'Draft',pre:'Prelude',core1:'Pass 1',core2:'Pass 2',core3:'Pass 3',core:'Mixed core',tail:'Coda+head/review',other:'Other'};
     const ranges=[],events=[];
     let ground='',work='',y=0;
     const axis=base=>{
@@ -135,8 +134,8 @@
       }
     };
     for(const [method,title,keys] of [
-      [plain,'DFlash2',['draft','pre','core1','core2','core3','tail','head','other']],
-      [tree,'2DSD',['draft','pre','core','tail','head','other']]
+      [plain,'DFlash2',['draft','pre','core1','core2','core3','tail','other']],
+      [tree,'2DSD',['draft','pre','core','tail','other']]
     ]){
       const isTree=method===tree;
       ground+=txt(0,y+16,title,'series-name');
@@ -148,7 +147,7 @@
       ranges.push([top-4,bottom+3]);
       for(const [i,key] of keys.entries()){
         const ty=top+i*dy;
-        ground+=txt(L-10,ty+h/2+4,narrow?short[key]:names[key],'','end');
+        ground+=txt(L-10,ty+h/2+4,narrow?short[key]:names[key],key==='tail'?(tiny?'merged small':narrow?'merged compact':'merged'):'','end');
         ground+=track(L,ty,x(method.round_ms)-L,h);
       }
       let t=0;
@@ -161,7 +160,8 @@
         const label=tag+(i+1)+(isTree&&room>84?' · '+fmt(len)+' ms':'');
         ground+=txt(mid,top-13,label,'axis','middle');
         for(const [row,k] of keys.entries()){
-          const ms=step.ms[k];
+          // Keep the raw measurements separate and merge only the displayed interval.
+          const ms=k==='tail'?step.ms.tail+step.ms.head:step.ms[k];
           const info=title+' · Step '+(i+1)+' · '+names[k]+' · '+fmt(ms)+' ms ('+fmt(t)+'–'+fmt(t+ms)+' ms)';
           // The mixed-depth core uses the color of the step in this three-step window.
           const colorKey = k==='core' ? 'core'+(i+1) : k;
@@ -207,9 +207,11 @@
   }
 
   // [block, physical GPU, job, start, successive stage boundaries].
-  // In this illustration only draft length varies. Compare P1 with the parent's final head.
+  // Fixed work per stage. Stripes show the time before an input becomes available.
   function handoffSchedule(){
-    const pass=16,pre=4,coda=7,head=3;
+    const pass=16,pre=4,draft=4,readout=10;
+    // Illustrative readiness times, relative to the end of each review.
+    const inputWait={Y:4,Z:4};
     const rows=[],turns=[],waits=[];
     function add(id,gpu,job,start,...durations){
       const row=[id,gpu,job,start];
@@ -218,17 +220,19 @@
       return row.at(-1);
     }
     let verifier=0,reviewStart=0,parent='X';
-    let verdict=add(parent,verifier,'verify',0,pass,pass,coda,head);
-    for(const [child,draft] of [['Y',5],['Z',10],['U',7],['V',3]]){
+    let verdict=add(parent,verifier,'verify',0,pass,pass,readout);
+    for(const child of ['Y','Z','U','V']){
       const producer=1-verifier;
-      const draftStart=add(parent,producer,'review',reviewStart,coda,head);
+      const reviewed=add(parent,producer,'review',reviewStart,readout);
+      const draftStart=reviewed+(inputWait[parent]??0);
+      if(draftStart>reviewed)waits.push({gpu:producer,from:reviewed,to:draftStart,child,inputs:true});
       const first=add(child,producer,'draft',draftStart,draft,pre,pass);
       const swap=first<verdict;
-      if(first>verdict)waits.push({gpu:verifier,child,from:verdict,to:first});
+      if(first>verdict)waits.push({gpu:verifier,from:verdict,to:first,child,inputs:false});
       if(swap)verifier=producer;
       turns.push({parent,child,first,verdict,swap,verifier:verifier?'B':'A'});
       reviewStart=Math.max(first,verdict);
-      verdict=add(child,verifier,'verify',first,pass,pass,coda,head);
+      verdict=add(child,verifier,'verify',first,pass,pass,readout);
       parent=child;
     }
     const end=rows.find(r=>r[0]==='U'&&r[2]==='verify').at(-1);
@@ -237,9 +241,9 @@
   function roleTimeline(el,W){
     const panel=el.closest('figure');
     const sequence={
-      draft:['draft','pre','core1'],review:['tail','head'],verify:['core2','core3','tail','head']
+      draft:['draft','pre','core1'],review:['tail'],verify:['core2','core3','tail']
     };
-    const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C',head:'H'};
+    const letters={draft:'D',pre:'P',core1:'P1',core2:'P2',core3:'P3',tail:'C+H'};
     const words={pre:'Pre'};
     const jobs={draft:'Draft',review:'Review',verify:'Verify'};
     const short={draft:'Draft',review:'Rev',verify:'Verify'};
@@ -264,7 +268,8 @@
       ground+=track(L,y,R-L,h);
       for(const wait of waits){
         if(wait.gpu!==gpu||wait.from>=end)continue;
-        const tip=(gpu?'GPU B':'GPU A')+' · Wait for '+wait.child+'’s first pass';
+        const reason=wait.inputs?'draft inputs for '+wait.child:wait.child+'’s first pass';
+        const tip=(gpu?'GPU B':'GPU A')+' · Wait for '+reason;
         const bar=rect(x(wait.from),y,x(wait.to)-x(wait.from),h,fill('wait','handoff'),tip,0);
         work+=bar.replace('<rect ','<rect data-stage="wait" ');
       }
@@ -282,9 +287,10 @@
           work+=bar.replace('<rect ','<rect data-stage="'+k+'" data-block="'+id+'" data-job="'+job+'" ');
           const word=width>=38&&words[k]?words[k]:letters[k];
           const visible=Math.min(width,R-left);
-          const tag=visible<13&&k.startsWith('core')?'':word;
-          if(tag&&visible>7)work+=txt(left+visible/2,y+h/2+4,tag,
-            (k==='tail'?'ink':'inside')+(visible<18?' slim':''),'middle');
+          const minWidth=k==='tail'?24:k.startsWith('core')?13:7;
+          const tag=visible>=minWidth?word:'';
+          if(tag)work+=txt(left+visible/2,y+h/2+4,tag,
+            (k==='tail'?'ink on-orange':'inside')+(visible<18?' slim':''),'middle');
         }
       }
     }
@@ -325,6 +331,13 @@
           verifier+' already has the verdict on '+parent+' when '+other+' finishes P1 of '+child+'. '+verifier+' takes '+child+' for P2.']);
       }
     }
+    for(const wait of waits){
+      if(!wait.inputs)continue;
+      const gpu=wait.gpu?'B':'A';
+      steps.push([wait.from,gpu+' waits.','The review is complete. '+gpu+' still needs the draft inputs for '+wait.child+'.']);
+      steps.push([wait.to,'Inputs ready.',gpu+' starts drafting '+wait.child+'.']);
+    }
+    steps.sort((a,b)=>a[0]-b[0]);
     const note=panel.querySelector('.readout');
     const step=t=>steps.findLast(row=>t>=row[0]);
     let prev;

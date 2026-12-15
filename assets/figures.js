@@ -5,12 +5,13 @@
   const parts = {
     d:['Draft','--draft','light'], p:['Pre','--pre','light'], one:['P1','--core','light'],
     two:['P2','--core','light'], three:['P3','--core','light'],
-    c:['C','--read','dark'],h:['H','--read','dark'], w:['Wait','','waiting']
+    c:['C+H','--read','dark'], w:['Wait','','waiting']
   };
-  const legend = [['--draft','Draft'],['--pre','Prelude'],['--core','Core pass 1 / 2 / 3'],['--read','Coda (C) / head (H)'],['','Wait']];
-  const verify = [['two',4.6],['three',4.6],['c',2.45],['h',1.05]];
-  const review = [['c',2.25],['h',1.05]];
-  const draft = [['d',2.55],['p',2.35],['one',3.4]];
+  const legend = [['--draft','Draft'],['--pre','Prelude'],['--core','Core pass 1 / 2 / 3'],['--read','Coda+head/review'],['','Wait']];
+  const pass=5.6, readout=3.5;
+  const verify = [['two',pass],['three',pass],['c',readout]];
+  const review = [['c',readout]];
+  const draft = [['d',2.55],['p',2.35],['one',pass]];
   const span = tasks => tasks.reduce((t,[,s])=>t+s,0);
   const put = (lane,at,steps,note) => {
     const start=at;
@@ -75,7 +76,7 @@
         const [label,color,ink]=parts[p.kind];
         const fill=color?'var('+color+')':'url(#wait-'+id+')';
         const middle=s+sz/2;
-        const tooltip=(p.note?p.note+' · ':'')+({d:'Draft',p:'Prelude',one:'Core pass 1',two:'Core pass 2',three:'Core pass 3',c:'Coda',h:'Vocabulary head',w:'Wait'}[p.kind]);
+        const tooltip=(p.note?p.note+' · ':'')+({d:'Draft',p:'Prelude',one:'Core pass 1',two:'Core pass 2',three:'Core pass 3',c:'Coda+head/review',w:'Wait'}[p.kind]);
         out+='<g class="block" data-kind="'+p.kind+'" data-s="'+p.start+'" data-e="'+p.end+'"><title>'+tooltip+'</title>';
         out+=mobile?rect(x,s+pad,w,sz-2*pad,fill,3):rect(s+pad,y,sz-2*pad,h,fill);
         const show=p.kind==='w'?sz>37:true;

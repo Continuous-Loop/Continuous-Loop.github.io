@@ -2,7 +2,7 @@
 #bottlenecks{padding-top:52px;padding-bottom:4px}
 #bottlenecks h3 .num{color:var(--link)}
 #bottlenecks .bridge{margin-top:27px}
-.study{margin:26px 0 30px;--pass1:#2699ce;--pass2:#0872d6;--pass3:#3c4b98;--head:#b65329;--other:#94949d}
+.study{margin:26px 0 30px;--pass1:#2699ce;--pass2:#0872d6;--pass3:#3c4b98;--other:#94949d}
 .study figcaption{max-width:var(--measure);margin:15px auto 0}
 .study .strip{margin:0 0 15px}
 .study .context,.load-picker>span{font-size:13px;color:var(--label-2);font-weight:500;letter-spacing:0}
@@ -24,6 +24,10 @@
 .lesson-canvas .grid{stroke:var(--separator);stroke-dasharray:3 4}
 #pass-wait .unit-grid{pointer-events:none}
 #pass-wait .unit-grid .grid{stroke:var(--other);stroke-opacity:.53}
+#round-cost .merged{font-size:11.5px}
+#round-cost .merged.compact{font-size:10.3px}
+#round-cost .merged.small{font-size:9.2px}
+.lesson-canvas .on-orange{fill:#251900}
 #pass-wait .compact-tick{font-size:9px}
 .lesson-canvas .hair{stroke:var(--separator)}
 .lesson-canvas .now{stroke:var(--label);stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none}
@@ -57,4 +61,4 @@
  .study .commits{font-size:12px}
 }
 @media(max-width:370px){.study .load-picker>span{max-width:72px;line-height:1.25}}
-@media(prefers-color-scheme:dark){.study{--pass1:#3196bb;--pass2:#1970c9;--pass3:#595dba;--head:#b55a32}}
+@media(prefers-color-scheme:dark){.study{--pass1:#3196bb;--pass2:#1970c9;--pass3:#595dba}}
