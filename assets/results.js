@@ -16,11 +16,12 @@
   const times = n => fmt(n)+'×';
   const withMean = a => [...a, a.reduce((x,y)=>x+y,0)/a.length];
 
-  // The second field is total throughput. Average the per-benchmark ratios
-  // independently of the rates. All three views use the same six columns.
+  // The first measurement is full-concurrency decode tok/s. Compute each
+  // benchmark's speedup before averaging, independently of mean throughput.
+  const decodeRate = ([fullDecode]) => fullDecode;
   const rates = {}, speedups = {};
   for (const c of concurrency) {
-    rates[c] = values[c].map(row => withMean(benchmarks.map((_,b) => row[b][1])));
+    rates[c] = values[c].map(row => withMean(benchmarks.map((_,b) => decodeRate(row[b]))));
     speedups[c] = rates[c].map(row => withMean(benchmarks.map((_,b) => row[b]/rates[c][ar][b])));
   }
 
@@ -31,9 +32,9 @@
     fmt(lockMs)+' ms in lockstep</b> and <b>'+fmt(asyncMs)+' ms in async</b> on average. That’s '+
     ((1-asyncMs/lockMs)*100).toFixed(1)+'% less time per round. The smaller verification batches also commit fewer tokens per round.';
   const gain = c => ((rates[c][fixed][average]/rates[c][lock][average]-1)*100).toFixed(1)+'%';
-  el('async-takeaway').innerHTML = 'Total throughput rises by <b>'+gain(2)+'</b> with two requests and <b>'+gain(8)+
+  el('async-takeaway').innerHTML = 'At full concurrency, decode throughput rises by <b>'+gain(2)+'</b> with two requests and <b>'+gain(8)+
     '</b> with eight (from '+fmt(rates[8][lock][average])+' to '+fmt(rates[8][fixed][average])+
-    ' Tok/s). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
+    ' tok/s). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
 
   function renderTable() {
     const table = el('single-table');
@@ -46,12 +47,12 @@
     methods.forEach((method,i)=>{
       const body = table.createTBody();
       body.innerHTML = '<tr><th scope="rowgroup" rowspan="'+(method===ar?1:2)+'">'+names[i]+'</th>'+
-        '<th scope="row">Tok/s</th>'+cells(rates[1],method,fmt)+'</tr>'+
+        '<th scope="row" class="decode-unit">Decode tok/s</th>'+cells(rates[1],method,fmt)+'</tr>'+
         (method===ar ? '' : '<tr class="speed"><th scope="row">Speedup</th>'+cells(speedups[1],method,times)+'</tr>');
     });
     const gains = speedups[1][pruning];
     el('single-note').innerHTML = 'RelayLoop averages <b>'+fmt(rates[1][pruning][average])+
-      ' Tok/s</b> and <b>'+times(gains[average])+'</b> the speed of AR. Its speedup ranges from '+
+      ' decode tok/s</b> and <b>'+times(gains[average])+'</b> the speed of AR. Its speedup ranges from '+
       times(gains[5])+' on MT-Bench to '+times(gains[1])+' on MATH-500.';
   }
   renderTable();
@@ -62,16 +63,20 @@
     {method:dflash, name:'DFlash2 + DP2', color:'var(--series-purple)'},
     {method:pruning, name:'RelayLoop', color:'var(--series-blue)'}
   ];
+  // Share one y-axis across concurrency settings, including during transitions.
+  const peakBar = Math.max(...concurrency.slice(1).flatMap(c =>
+    barSeries.flatMap(({method}) => speedups[c][method])));
+  const barMax = Math.ceil(peakBar * 2) / 2;
   const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function multi(c) {
     const t = rates[c], s = speedups[c];
     const note = 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
       '</b> the speed of AR + DP2, compared with '+times(s[dflash][average])+' for DFlash2 + DP2. '+
-      'RelayLoop delivers '+fmt(t[pruning][average])+' Tok/s on average, '+
-      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' Tok/s).';
+      'RelayLoop delivers '+fmt(t[pruning][average])+' decode tok/s on average, '+
+      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' tok/s).';
     return {
-      title:'Speedup at '+c+' concurrent requests', note,
+      title:'Decode speedup at '+c+' concurrent requests', note,
       groups: categories.map((name,b)=>({
         name, baseline:t[ar][b],
         points:barSeries.map(({method,name,color})=>({name,color,y:s[method][b],rate:t[method][b]}))
@@ -86,7 +91,7 @@
       ' in lockstep to <b>'+times(speed(16,pruning))+'</b> with all three changes. '+
       'At C = 1, it goes from '+times(speed(1,lock))+' to '+times(speed(1,pruning))+'.';
     return {
-      title:'RelayLoop speedup over AR · '+categories[b], note,
+      title:'RelayLoop decode speedup over AR · '+categories[b], note,
       groups: stages.map((m,i)=>({
         name:stageLabels[i], points:concurrency.map((c,j)=>({
           name:'C = '+c, color:lineColors[j], y:speed(c,m), rate:rates[c][m][b]
@@ -109,7 +114,7 @@
       const rows = g.points.map(p=>'<div><span><i style="background:'+p.color+'"></i>'+p.name+
         '</span><span>'+times(p.y)+'</span><span>'+fmt(p.rate)+'</span></div>').join('');
       const content = '<b>'+g.name+'</b><div class="units"><span>'+(bars?'Method':'Concurrency')+
-        '</span><span>Speedup</span><span>Tok/s</span></div>'+ref+rows;
+        '</span><span>Speedup</span><span>Decode tok/s</span></div>'+ref+rows;
       function show() {
         hide();
         hit.classList.add('active');
@@ -159,7 +164,7 @@
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
     const tick=.5;
-    const [min,max]=bars?[0,3.5]:lineRange(groups);
+    const [min,max]=bars?[0,barMax]:lineRange(groups);
     const scale=(lo,hi)=>v=>bottom-(bottom-top)*(v-lo)/(hi-lo);
     const y=scale(min,max);
     const span=W-left-right, band=span/groups.length;
@@ -212,7 +217,7 @@
     groups.forEach((g,i)=>{
       const x0=i===0?left:(x(i-1)+x(i))/2;
       const x1=i===groups.length-1?W-right:(x(i)+x(i+1))/2;
-      const description=g.points.map(p=>p.name+' '+times(p.y)+', '+fmt(p.rate)+' Tok/s').join('. ');
+      const description=g.points.map(p=>p.name+' '+times(p.y)+', '+fmt(p.rate)+' decode tok/s').join('. ');
       targets+='<rect class="inspect" tabindex="0" role="img" aria-label="'+g.name+'. '+description+
         '" x="'+x0+'" width="'+(x1-x0)+'" y="0" height="'+H+'"/>';
     });

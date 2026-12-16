@@ -7,10 +7,10 @@
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css">
-  <link rel="stylesheet" href="assets/continuous.css?v=3b64eec142">
+  <link rel="stylesheet" href="assets/continuous.css?v=619586ed9a">
   <script defer src="assets/measurements.js?v=2db2ea089e"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=3db178bd0f"></script>
+  <script defer src="assets/results.js?v=e3898d73d5"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
   <script defer src="assets/bottlenecks.js?v=b9a430dacf"></script>
@@ -206,7 +206,7 @@
 </section>
 <section id="results" class="wide">
   <h2>Results</h2>
-  <p>We count <b>total tokens per second (Tok/s)</b>, including prefill, refills and the final partial batch. We measure speedup over autoregressive decoding (AR) at the same concurrency on each benchmark, then average the six speedups equally.</p>
+  <p>We measure <b>decode tok/s at full concurrency</b>. We count tokens and time only while all request slots are active, excluding prefill, refills and the final partial batch. We divide each method’s decode throughput by AR’s at the same concurrency on each benchmark, then average the six speedups equally.</p>
   <p>In both comparisons, <b>RelayLoop</b> uses asynchronous verification, conditional role switching and adaptive pruning. The ablation below adds these changes one at a time.</p>
 
   <h3 id="single-concurrency">Single-Concurrency Performance</h3>
@@ -235,7 +235,7 @@
   <figure class="result-chart" id="multi-results">
     <div class="instrument">
       <div class="chart-head">
-        <h4>Speedup over AR + DP2</h4>
+        <h4>Decode speedup over AR + DP2</h4>
         <div class="chart-picker"><span>Concurrency</span><div class="segmented" id="concurrency-picker" role="group" aria-label="Concurrency"></div></div>
       </div>
       <div class="chart-key legend"></div>
@@ -246,11 +246,11 @@
 
   <h3 id="ablation">Ablation Study</h3>
   <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
-  <p>Each line uses measured AR throughput at the same concurrency. We use one AR replica (DP1) at C = 1 and two replicas (DP2) at C = 2, 4, 8 and 16.</p>
+  <p>Each line uses measured AR decode throughput at the same concurrency. We use one AR replica (DP1) at C = 1 and two replicas (DP2) at C = 2, 4, 8 and 16.</p>
   <figure class="result-chart" id="ablation-results">
     <div class="instrument">
       <div class="chart-head">
-        <h4>Speedup over AR</h4>
+        <h4>Decode speedup over AR</h4>
         <div class="segmented" id="benchmark-picker" role="group" aria-label="Benchmark"></div>
       </div>
       <div class="chart-key legend"></div>

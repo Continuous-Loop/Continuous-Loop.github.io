@@ -187,7 +187,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-plot .tiny :is(.tick,.xlabel){font-size:10px}
 .result-tip{position:absolute;pointer-events:none;top:9px;z-index:2;min-width:min(231px,100%);padding:12px 14px;max-width:100%;font-size:12px;line-height:1.5;letter-spacing:0;font-variant-numeric:tabular-nums;background:var(--tooltip-bg);color:white;box-shadow:0 4px 14px rgba(0,0,0,.08);border-radius:11px}
 .result-tip b{display:block;font-size:13px;margin-bottom:5px}
-.result-tip>div{display:grid;grid-template-columns:1fr 63px 65px;gap:5px;text-align:right;padding:2px 0}
+.result-tip>div{display:grid;grid-template-columns:1fr 54px 76px;gap:5px;text-align:right;padding:2px 0}
 .result-tip>div span:first-child{text-align:left}
 .result-tip .units{opacity:.75;border-bottom:1px solid #ffffff40;margin-bottom:3px;font-size:11px}
 .result-tip i{height:8px;width:8px;display:inline-block;border-radius:2px;margin-right:6px}
@@ -203,6 +203,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   #single-table thead th[rowspan]{z-index:2}
   #single-table thead th:first-child[rowspan],#single-table th[scope="rowgroup"]{width:var(--method-col)}
   #single-table thead th:nth-child(2)[rowspan],#single-table th[scope="row"]{position:sticky;z-index:1;left:var(--method-col);background:var(--bg);box-shadow:1px 0 0 var(--rule);width:68px}
+  #single-table th.decode-unit{white-space:normal}
   #single-table .speed th[scope="row"]{background:color-mix(in srgb,var(--label) 9%,var(--bg))}
 }
 /* Keep complete data columns in view at both ends of a narrow table. */
