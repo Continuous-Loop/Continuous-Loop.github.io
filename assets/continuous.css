@@ -3,10 +3,8 @@
 button,select,input{font:inherit;color:inherit}
 button,input[type=range],select{cursor:pointer}
 button{border:0;background:transparent}
-h2,h3,.hook{text-wrap:balance}
+h1,h2,h3,.hook{text-wrap:balance}
 main>section.wide+section.wide{padding-top:clamp(32px,4vw,56px)}
-footer{background:var(--bg)}
-pre.bib{background:var(--bg);border:1px solid color-mix(in srgb,var(--separator) 45%,transparent)}
 .instrument{border-radius:var(--radius-card);background:var(--raised);box-shadow:var(--card-shadow);padding:24px 27px 20px;overflow:hidden;border:1px solid color-mix(in srgb,var(--separator) 45%,transparent)}
 .strip,.playback{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px}
 .strip{margin:0 0 13px}
@@ -22,9 +20,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .readout{font-size:14px;line-height:1.42;letter-spacing:-.006em;margin:12px 0 0;min-height:2.85em;color:var(--label-2)}
 .readout b,figcaption b{color:var(--label)}
 @media(max-width:720px){
-  .nav,main,footer{--gutter:18px}
-  .nav-inner{height:44px}
-  .nav .brand{font-size:15px}
+  main{--gutter:18px}
   .instrument{padding:17px 14px 16px;border-radius:15px}
   .strip{gap:12px;margin-bottom:12px}
   .strip h2,.strip h3{font-size:18px}
@@ -35,7 +31,6 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   .readout{min-height:5.6em;font-size:13.5px}
   .playback{gap:7px}
   .playback .play{min-width:65px}
-  .nav-inner{scroll-padding-inline:20px}
 }
 
 /* First-error offsets and per-request packing. */

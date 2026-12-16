@@ -1,0 +1,144 @@
+/* Keep the original schedule controls independent of other figures. */
+#architecture {
+  --card-border: color-mix(in srgb, var(--separator) 50%, transparent);
+  --grid: var(--separator);
+  --ease-apple: cubic-bezier(.2,.7,.2,1);
+  --brand-deep: #1b5bbf;
+  --coral-deep: #b63a38;
+  --text: var(--label-2);
+  padding-bottom: 0;
+}
+@media (prefers-color-scheme: dark) {
+  #architecture { --fill: #16171a; --brand-deep: #7cb0ff; --coral-deep: #f59592; }
+}
+#architecture figure { margin: 0; }
+#architecture canvas { display: block; width: 100%; height: auto; }
+#architecture .schedule-head h2 { font: 600 1.12rem/1.25 var(--font-display); margin: 0; }
+#architecture .segmented button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+#architecture .segmented {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 980px;
+  background: var(--fill-2);
+}
+
+#architecture .segmented .seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 980px;
+  background: var(--raised);
+  box-shadow: 0 1px 2.5px rgba(29, 29, 31, 0.12), 0 0 0 0.5px rgba(29, 29, 31, 0.04);
+  pointer-events: none;
+  z-index: 0;  /* moved by a spring in architecture.js */
+}
+#architecture .segmented, #architecture .segmented button { touch-action: pan-y !important; }  /* leaves sideways drags to the thumb */
+#architecture .segmented button {
+  position: relative;
+  z-index: 1;
+  min-height: 28px;
+  padding: 0 14px;
+  border-radius: 980px;
+  background: transparent;
+  color: var(--label-2);
+  font-weight: 500;
+  transition: color 0.2s var(--ease-apple), background-color 0.2s ease;
+}
+@media (hover: hover) {
+  #architecture .segmented button:hover:not(.on) {
+    color: var(--label);
+    background: color-mix(in srgb, var(--raised) 40%, transparent);
+  }
+}
+#architecture .segmented button:active:not(.on), #architecture .segmented button.aim { color: var(--label); }
+#architecture .segmented button:active:not(.on) { background: color-mix(in srgb, var(--raised) 60%, transparent); transition-duration: 0.06s; }
+#architecture .segmented button.on {
+  background: var(--raised);
+  color: var(--label);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(29, 29, 31, 0.1);
+}
+#architecture .segmented.has-thumb button.on {
+  background: transparent;
+  box-shadow: none;
+}
+
+.schedule-panel {
+  background: var(--fill);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--card-border);
+  padding: 1rem 0 .95rem;
+}
+.schedule-head, .schedule-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  margin-inline: 1.5rem;
+}
+.schedule-head { justify-content: space-between; }
+
+.schedule-head button {
+  border: 0;
+  font: 500 .78rem/1.25 var(--font-text);
+  min-height: 1.8rem;
+  padding-inline: .85rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.schedule-key {
+  margin-block: .6rem .35rem;
+  gap: .4rem 1rem;
+  font-size: .78rem;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.schedule-key span { display: inline-flex; align-items: center; gap: .35rem; }
+.schedule-key i { width: .82rem; height: .55rem; border-radius: .2rem; }
+
+.schedule-notes {
+  display: grid;
+  align-items: start;
+  padding-top: .7rem;
+  border-top: 1px solid var(--grid);
+  margin: .2rem 1.5rem 0;
+  font-size: .84rem;
+  letter-spacing: 0;
+  line-height: 1.44;
+}
+.schedule-notes p {
+  margin: 0;
+  grid-area: 1 / 1;
+  transition: opacity 0.24s var(--ease-apple), visibility 0.24s;
+}
+.schedule-notes [inert] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease-out, visibility 0.12s;
+}
+.schedule-notes p:first-child { display: flex; flex-wrap: wrap; gap: .2rem 1.5rem; }
+.schedule-notes b { color: var(--label); font-weight: 600; }
+.schedule-notes b.handoff { color: var(--brand-deep); }
+.schedule-notes b.miss { color: var(--coral-deep); }
+@media (max-width: 44rem) {
+  .schedule-head, .schedule-key { margin-inline: .75rem; }
+  .schedule-head .segmented { width: 100%; }
+  .schedule-head button { flex: auto; min-height: 2.75rem; padding-inline: .3rem; font-size: .78rem; }
+  .schedule-key { gap: .25rem .7rem; font-size: .78rem; }
+  .schedule-key i { width: .75rem; height: .6rem; }
+  .schedule-notes { margin-inline: .85rem; }
+}
+@media (pointer: coarse) {
+  .schedule-head button { min-height: 2.75rem; }
+}
+
+@media (max-width: 370px) {
+  .schedule-head button { font-size: .72rem; padding-inline: .12rem; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #architecture .schedule-notes p, #architecture .segmented button { transition: none; }
+}
