@@ -115,7 +115,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   .pack-row label span,.pack-cost i{transition:none}
 }
 
-/* Results share one throughput metric across all three views. */
+/* Results share one throughput metric across all views. */
 #results{
   --series-slate:#58647b;
   --series-purple:#8d50ab;
@@ -146,13 +146,60 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 #single-table .speed>*{background:color-mix(in srgb,var(--label) 9%,var(--bg))}
 #single-table strong{font-weight:700}
 #single-table tbody+tbody tr:first-child th[scope="rowgroup"]{border-top:1px solid var(--rule)}
+/* Compare models at C = 1 with one pair of columns per benchmark. */
+#model-results .tbl-wrap{
+  --method:94px;isolation:isolate;overflow-x:auto;scrollbar-width:thin;
+  scroll-snap-type:x proximity;scroll-padding-left:var(--method);
+}
+#model-table{
+  border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:900px;
+  border-block:2px solid var(--label);font:15px/1.25 "Times New Roman",Times,serif;
+  font-variant-numeric:tabular-nums;letter-spacing:0
+}
+#model-table :is(th,td){
+  border:0;text-align:center;vertical-align:middle;white-space:nowrap;
+  color:var(--label);font-size:inherit;padding:4px 2px
+}
+#model-table th{font-weight:400}
+#model-table thead th[colspan]{position:relative;padding:6px 2px}
+#model-table thead th[colspan]::after{content:"";position:absolute;inset:auto 7px 0;height:1px;background:var(--label)}
+#model-table thead tr:first-child th[colspan]{font-variant:small-caps;font-size:17px;letter-spacing:.03em}
+#model-table thead th[colspan] span{position:sticky;left:calc(var(--method) + 8px);right:8px}
+#model-table thead tr:nth-child(2) th{scroll-snap-align:start}
+#model-table thead tr:last-child th{padding-block:5px 7px;font-size:14px}
+#model-table thead th[rowspan],#model-table th[scope="row"]{
+  position:sticky;left:0;z-index:1;background:var(--bg);text-align:left;
+  width:var(--method);padding-left:8px;font-size:16px
+}
+#model-table th[scope="rowgroup"]{text-align:left;font-size:17px;font-weight:700;border-top:1px solid var(--label);padding:8px 0 4px}
+#model-table th[scope="rowgroup"] span{position:sticky;left:8px;margin-left:8px}
+#model-table td:nth-child(even),#model-table thead tr:last-child th:nth-child(odd){
+  box-shadow:inset 1px 0 var(--rule)
+}
+#model-table .runner-up{text-decoration:underline;text-underline-offset:3px}
+#model-table .relay-row :is(td,th){background:color-mix(in srgb,var(--brand) 8%,var(--bg));padding-block:6px}
+#model-table .relay-row th{font-weight:700}
+@supports(width:1cqi){
+  #model-results .tbl-wrap{container-type:inline-size}
+  #model-table{--visible:1;min-width:0;width:calc(var(--method) + 7 * (100cqi - var(--method)) / var(--visible))}
+  @container (min-width:324px){#model-table{--visible:2}}
+  @container (min-width:439px){#model-table{--visible:3}}
+  @container (min-width:554px){#model-table{--visible:4}}
+  @container (min-width:669px){#model-table{--visible:5}}
+  @container (min-width:784px){#model-table{--visible:6}}
+  @container (min-width:899px){#model-table{--visible:7}}
+}
+@media(max-width:375px){
+  #model-table th[scope="rowgroup"]{font-size:15px}
+}
+
 .result-chart .chart-head,.result-chart .chart-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .result-chart .chart-head{justify-content:space-between;margin-bottom:15px}
 .result-chart h4{margin:0;font:600 20px/1.2 var(--font-display);letter-spacing:-.02em}
 .chart-picker>span{font-size:13px;color:var(--label-2)}
 .result-chart .segmented button{padding-inline:13px;min-height:30px}
 .result-chart :is(button,.inspect):focus-visible{outline:2px solid var(--link);outline-offset:1px}
-#concurrency-picker button{min-width:40px}
+.concurrency-picker button{min-width:40px}
 #benchmark-picker button{padding-inline:10px}
 .result-chart .chart-key{margin:0 0 15px;gap:8px 18px;font-size:13px;letter-spacing:0}
 .result-chart .chart-key i{background:var(--ink)}
@@ -227,7 +274,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   .result-chart .segmented{width:100%}
   .result-chart .segmented button{min-height:36px;padding-inline:5px}
   .result-chart .chart-picker{width:100%;flex-wrap:nowrap}
-  #concurrency-picker button{flex:1;min-width:30px}
+  .concurrency-picker button{flex:1;min-width:30px}
   #benchmark-picker{display:grid;grid-template-columns:repeat(4,1fr)}
   #benchmark-picker button{padding-inline:2px;min-width:0;font-size:12px}
   #benchmark-picker button:last-child{grid-column:span 2}

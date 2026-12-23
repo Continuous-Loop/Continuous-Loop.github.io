@@ -19,11 +19,22 @@
   // The first measurement is full-concurrency decode tok/s. Compute each
   // benchmark's speedup before averaging, independently of mean throughput.
   const decodeRate = ([fullDecode]) => fullDecode;
-  const rates = {}, speedups = {};
-  for (const c of concurrency) {
-    rates[c] = values[c].map(row => withMean(benchmarks.map((_,b) => decodeRate(row[b]))));
-    speedups[c] = rates[c].map(row => withMean(benchmarks.map((_,b) => row[b]/rates[c][ar][b])));
+  function summarize(label, indices, read) {
+    const rates = {}, speedups = {};
+    for (const c of concurrency) {
+      const t = rates[c] = {}, s = speedups[c] = {};
+      indices.forEach((method,i)=>{ t[method] = withMean(read(c,method,i)); });
+      indices.forEach(method=>{
+        s[method] = withMean(benchmarks.map((_,b)=>t[method][b]/t[ar][b]));
+      });
+    }
+    return {label, rates, speedups};
   }
+  const varloop = summarize('VarLoop · Loop 3 · Early 1', values[1].map((_,i)=>i),
+    (c,m)=>values[c][m].slice(0,average).map(decodeRate));
+  const {rates, speedups} = varloop;
+  const dory = [1,2].map(depth=>summarize('Dory-1.0-4B · Loop 4 · Early '+depth, methods,
+    (c,m,i)=>window.doryDecode['early'+depth][c][names[i]]));
 
   // These are full-concurrency, two-step decode rounds across all hit patterns.
   const roundMs = method => withMean(benchmarks.map((_,b)=>values[2][method][b][3]))[average];
@@ -57,6 +68,34 @@
   }
   renderTable();
 
+  function renderComparison() {
+    const table = el('model-table');
+    const pair = label => '<th colspan="2" scope="colgroup">'+label+'</th>';
+    const header = table.tHead;
+    header.insertRow().innerHTML = benchmarks.map(pair).join('')+pair('Avg.');
+    header.insertRow().innerHTML = '<th scope="col">tok/s</th><th scope="col">Speedup</th>'.repeat(categories.length);
+    const shown = methods.filter(m=>m!==ar);
+    for (const model of [varloop, ...dory]) {
+      const body = table.createTBody();
+      body.insertRow().innerHTML = '<th colspan="15" scope="rowgroup"><span>'+model.label+'</span></th>';
+      const throughput = model.rates[1], relative = model.speedups[1];
+      function cell(source,m,b,format) {
+        const value = source[m][b];
+        const rank = shown.filter(other=>source[other][b]>value).length;
+        const label = format(value);
+        return '<td>'+(rank===0 ? '<strong>'+label+'</strong>' :
+          rank===1 ? '<span class="runner-up">'+label+'</span>' : label)+'</td>';
+      }
+      shown.forEach(m=>{
+        const row = body.insertRow();
+        if(m===pruning) row.className='relay-row';
+        row.innerHTML='<th scope="row">'+names[methods.indexOf(m)]+'</th>'+
+          categories.map((_,b)=>cell(throughput,m,b,fmt)+cell(relative,m,b,times)).join('');
+      });
+    }
+  }
+  renderComparison();
+
   const multiSeries = [
     {method:ar, name:'AR + DP2'},
     {method:tree, name:'2DSD + DP2', color:'var(--series-teal)'},
@@ -69,20 +108,26 @@
   const barSeries = multiSeries.filter(p => p.method !== ar);
   const barCount = barSeries.length;
   const relayBar = barSeries.findIndex(p => p.method === pruning);
-  // Share one y-axis across concurrency settings, including during transitions.
-  const peakBar = Math.max(...concurrency.slice(1).flatMap(c =>
-    barSeries.flatMap(({method}) => speedups[c][method])));
-  const barMax = Math.ceil(peakBar * 2) / 2;
+  // Keep the original VarLoop scale. Share a second scale across both Dory panels.
+  function barLimit(models) {
+    const peak = Math.max(...models.flatMap(model=>concurrency.slice(1).flatMap(c=>
+      barSeries.flatMap(p=>model.speedups[c][p.method]))));
+    return Math.ceil(peak*2)/2;
+  }
+  const varloopMax = barLimit([varloop]), doryMax = barLimit(dory);
   const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  function multi(c) {
-    const t = rates[c], s = speedups[c];
-    const note = 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
+  function multi(c, model=varloop) {
+    const t = model.rates[c], s = model.speedups[c];
+    const note = model===varloop ? 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
       '</b> the speed of AR + DP2, compared with '+times(s[dflash][average])+' for DFlash2 + DP2. '+
       'RelayLoop delivers '+fmt(t[pruning][average])+' decode tok/s on average, '+
-      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' tok/s).';
+      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' tok/s).' :
+      'At <b>C = '+c+'</b>, RelayLoop averages <b>'+fmt(t[pruning][average])+' decode tok/s</b> across the six benchmarks, '+
+      '<b>'+times(s[pruning][average])+'</b> the speed of AR + DP2. DFlash2 + DP2 averages '+times(s[dflash][average])+'.';
     return {
-      title:'Decode speedup at '+c+' concurrent requests', note,
+      title:model.label+' · Decode speedup at '+c+' concurrent requests', note,
+      barMax:model===varloop ? varloopMax : doryMax,
       groups: categories.map((name,b)=>{
         const readings = multiSeries.map(p=>({...p,y:s[p.method][b],rate:t[p.method][b]}));
         return {name, readings, points:readings.filter(p=>p.method!==ar)};
@@ -171,7 +216,7 @@
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
     const tick=.5;
-    const [min,max]=bars?[0,barMax]:lineRange(groups);
+    const [min,max]=bars?[0,data.barMax]:lineRange(groups);
     const scale=(lo,hi)=>v=>bottom-(bottom-top)*(v-lo)/(hi-lo);
     const y=scale(min,max);
     const span=W-left-right, band=span/groups.length;
@@ -271,9 +316,8 @@
     return hide;
   }
 
-  function mount({id,picker,items,initial,load}) {
+  function mount({id,picker,items,initial,load,bars=false}) {
     const root=el(id+'-results');
-    const bars=id==='multi';
     const plot=root.querySelector('.result-plot');
     const note=el(id+'-note');
     const key=root.querySelector('.chart-key');
@@ -337,6 +381,11 @@
       }
     }).observe(plot);
   }
-  mount({id:'multi',picker:'concurrency-picker',items:concurrency.slice(1).map(c=>[c,c]),initial:16,load:multi});
+  const barOptions = {bars:true, items:concurrency.slice(1).map(c=>[c,c]), initial:16};
+  mount({...barOptions,id:'multi',picker:'concurrency-picker',load:multi});
+  dory.forEach((model,i)=>{
+    const id = 'dory-early'+(i+1);
+    mount({...barOptions,id,picker:id+'-picker',load:c=>multi(c,model)});
+  });
   mount({id:'ablation',picker:'benchmark-picker',items:categories.map((b,i)=>[i,b]),initial:average,load:ablation});
 })();

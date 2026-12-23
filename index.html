@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ContinuousLoop</title>
-  <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
+  <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop and Dory-1.0-4B.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css?v=12be0e41d9">
-  <link rel="stylesheet" href="assets/continuous.css?v=d6c81fe3aa">
+  <link rel="stylesheet" href="assets/continuous.css?v=968ce0754d">
   <script defer src="assets/measurements.js?v=d37479d352"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=84956c79c0"></script>
+  <script defer src="assets/dory.js?v=511dfc9864"></script>
+  <script defer src="assets/results.js?v=20906e6957"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
   <script defer src="assets/bottlenecks.js?v=b9a430dacf"></script>
@@ -235,13 +236,29 @@
     <figcaption id="single-note"></figcaption>
   </figure>
 
+  <p>The table above uses VarLoop with three loops. We also run Dory-1.0-4B for four loops. <b>Early 1</b> and <b>Early 2</b> indicate when the first preliminary check runs, after Loop 1 or Loop 2.</p>
+  <figure id="model-results">
+    <div class="tbl-wrap" role="region" aria-label="Single-concurrency comparison across models. Scroll horizontally to see all benchmarks." tabindex="0">
+      <table id="model-table" aria-label="Decode throughput and speedup over AR at one concurrent request" aria-describedby="model-note">
+        <thead>
+          <tr>
+            <th scope="col" rowspan="3">Method</th>
+            <th scope="colgroup" colspan="6"><span>Math</span></th><th scope="colgroup" colspan="4"><span>Code</span></th>
+            <th scope="colgroup" colspan="2">Chat</th><th scope="colgroup" colspan="2">Overall</th>
+          </tr>
+        </thead>
+      </table>
+    </div>
+    <figcaption id="model-note">Each speedup uses the matching AR run. Within each model configuration, <strong>bold</strong> marks the best result and an underline marks the runner-up.</figcaption>
+  </figure>
+
   <h3 id="multi-concurrency">Multi-Concurrency Performance</h3>
   <p>Every method has <b>two A100s</b> and the same number of concurrent requests. AR, LoopSpec, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request.</p>
   <figure class="result-chart" id="multi-results">
     <div class="instrument">
       <div class="chart-head">
         <h4>Decode speedup over AR + DP2</h4>
-        <div class="chart-picker"><span>Concurrency</span><div class="segmented" id="concurrency-picker" role="group" aria-label="Concurrency"></div></div>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="concurrency-picker" role="group" aria-label="Concurrency"></div></div>
       </div>
       <div class="chart-key legend"></div>
       <div class="result-plot"></div>
@@ -249,8 +266,33 @@
     <figcaption id="multi-note" aria-live="polite"></figcaption>
   </figure>
 
+  <p>The first chart shows VarLoop. Both Dory charts use the same vertical scale and show speedup over AR + DP2.</p>
+  <figure class="result-chart" id="dory-early1-results">
+    <div class="instrument">
+      <div class="chart-head">
+        <h4>Dory-1.0-4B · Loop 4 · Early 1</h4>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="dory-early1-picker" role="group" aria-label="Dory Early 1 concurrency"></div></div>
+      </div>
+      <div class="chart-key legend"></div>
+      <div class="result-plot"></div>
+    </div>
+    <figcaption id="dory-early1-note" aria-live="polite"></figcaption>
+  </figure>
+
+  <figure class="result-chart" id="dory-early2-results">
+    <div class="instrument">
+      <div class="chart-head">
+        <h4>Dory-1.0-4B · Loop 4 · Early 2</h4>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="dory-early2-picker" role="group" aria-label="Dory Early 2 concurrency"></div></div>
+      </div>
+      <div class="chart-key legend"></div>
+      <div class="result-plot"></div>
+    </div>
+    <figcaption id="dory-early2-note" aria-live="polite"></figcaption>
+  </figure>
+
   <h3 id="ablation">Ablation Study</h3>
-  <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
+  <p>On VarLoop, we start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
   <p>Each line uses measured AR decode throughput at the same concurrency. We use one AR replica (DP1) at C = 1 and two replicas (DP2) at C = 2, 4, 8 and 16.</p>
   <figure class="result-chart" id="ablation-results">
     <div class="instrument">
