@@ -5,9 +5,9 @@
   const average = benchmarks.length;
   const categories = [...benchmarks, 'Average'];
   const concurrency = [1, 2, 4, 8, 16];
-  const ar=0, dflash=1, tree=2, ssd=3, lock=4, fixed=5, switching=6, pruning=7;
-  const methods = [ar, dflash, tree, ssd, pruning];
-  const names = ['AR', 'DFlash2', '2DSD', 'SSD', 'RelayLoop'];
+  const ar=0, dflash=1, tree=2, ssd=3, lock=4, fixed=5, switching=6, pruning=7, loopspec=8;
+  const methods = [ar, loopspec, dflash, tree, ssd, pruning];
+  const names = ['AR', 'LoopSpec', 'DFlash2', '2DSD', 'SSD', 'RelayLoop'];
   const stages = [lock, fixed, switching, pruning];
   const stageLabels = ['RelayLoop lockstep', 'Async · fixed roles', 'Async + switching', 'Async + switching + pruning'];
   const el = id => document.getElementById(id);
@@ -57,12 +57,18 @@
   }
   renderTable();
 
-  const barSeries = [
+  const multiSeries = [
     {method:tree, name:'2DSD + DP2', color:'var(--series-teal)'},
     {method:ssd, name:'SSD', color:'var(--series-gold)'},
+    {method:ar, name:'AR + DP2'},
+    {method:loopspec, name:'LoopSpec + DP2', color:'var(--series-slate)'},
     {method:dflash, name:'DFlash2 + DP2', color:'var(--series-purple)'},
     {method:pruning, name:'RelayLoop', color:'var(--series-blue)'}
   ];
+  // AR appears as the reference line, with its own entry in the legend and tooltip.
+  const barSeries = multiSeries.filter(p => p.method !== ar);
+  const barCount = barSeries.length;
+  const relayBar = barSeries.findIndex(p => p.method === pruning);
   // Share one y-axis across concurrency settings, including during transitions.
   const peakBar = Math.max(...concurrency.slice(1).flatMap(c =>
     barSeries.flatMap(({method}) => speedups[c][method])));
@@ -77,10 +83,10 @@
       ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' tok/s).';
     return {
       title:'Decode speedup at '+c+' concurrent requests', note,
-      groups: categories.map((name,b)=>({
-        name, baseline:t[ar][b],
-        points:barSeries.map(({method,name,color})=>({name,color,y:s[method][b],rate:t[method][b]}))
-      }))
+      groups: categories.map((name,b)=>{
+        const readings = multiSeries.map(p=>({...p,y:s[p.method][b],rate:t[p.method][b]}));
+        return {name, readings, points:readings.filter(p=>p.method!==ar)};
+      })
     };
   }
   function ablation(b) {
@@ -110,11 +116,12 @@
     };
     hits.forEach((hit,index)=>{
       const g=groups[index];
-      const ref = bars ? '<div class="ref-row"><span>AR + DP2</span><span>1.00×</span><span>'+fmt(g.baseline)+'</span></div>' : '';
-      const rows = g.points.map(p=>'<div><span><i style="background:'+p.color+'"></i>'+p.name+
-        '</span><span>'+times(p.y)+'</span><span>'+fmt(p.rate)+'</span></div>').join('');
+      const rows = (g.readings || g.points).map(p=>{
+        const swatch = p.method===ar ? '<i class="baseline-key"></i>' : '<i style="background:'+p.color+'"></i>';
+        return '<div><span>'+swatch+p.name+'</span><span>'+times(p.y)+'</span><span>'+fmt(p.rate)+'</span></div>';
+      }).join('');
       const content = '<b>'+g.name+'</b><div class="units"><span>'+(bars?'Method':'Concurrency')+
-        '</span><span>Speedup</span><span>Decode tok/s</span></div>'+ref+rows;
+        '</span><span>Speedup</span><span>Decode tok/s</span></div>'+rows;
       function show() {
         hide();
         hit.classList.add('active');
@@ -185,18 +192,18 @@
       const avgStart=left+band*average;
       grid='<rect class="avg-zone" x="'+avgStart+'" y="'+(top-10)+'" width="'+band+'" height="'+
         (bottom-top+10)+'" rx="6"/>'+grid;
-      const gap=small?1.3:Math.min(4,band*.033);
-      const width=(band*(small ? .84 : .745)-3*gap)/4;
+      const gap=small?Math.min(1.25,band*.027):Math.min(4,band*.033);
+      const width=(band*(small ? .86 : .78)-(barCount-1)*gap)/barCount;
       groups.forEach((g,i)=>{
         const cls=i===average?'xlabel avg':'xlabel';
         if(small)labels+='<g transform="translate('+x(i)+' '+(bottom+13)+') rotate(-54)">'+text(0,0,g.name,cls,'end')+'</g>';
         else labels+=text(x(i),bottom+23,g.name,cls);
         g.points.forEach((p,j)=>{
-          const bx=x(i)+(j-1.5)*(width+gap)-width/2;
+          const bx=x(i)+(j-(barCount-1)/2)*(width+gap)-width/2;
           const h=bottom-y(p.y);
           marks+='<rect class="bar" x="'+bx+'" width="'+width+'" height="'+h+'" y="'+y(p.y)+
             '" rx="'+Math.min(width/4,3)+'" fill="'+p.color+'"/>';
-          if(j===3 && W>=640)labels+=text(bx+width/2,y(p.y)-7,times(p.y),'bar-value');
+          if(j===relayBar && W>=640)labels+=text(bx+width/2,y(p.y)-7,times(p.y),'bar-value');
         });
       });
       labels+=axis(left,W-right,y(1),'reference')+text(left-7,y(1)+4,'1.0×','tick baseline','end');
@@ -217,7 +224,7 @@
     groups.forEach((g,i)=>{
       const x0=i===0?left:(x(i-1)+x(i))/2;
       const x1=i===groups.length-1?W-right:(x(i)+x(i+1))/2;
-      const description=g.points.map(p=>p.name+' '+times(p.y)+', '+fmt(p.rate)+' decode tok/s').join('. ');
+      const description=(g.readings || g.points).map(p=>p.name+' '+times(p.y)+', '+fmt(p.rate)+' decode tok/s').join('. ');
       targets+='<rect class="inspect" tabindex="0" role="img" aria-label="'+g.name+'. '+description+
         '" x="'+x0+'" width="'+(x1-x0)+'" y="0" height="'+H+'"/>';
     });
@@ -243,11 +250,11 @@
       };
       if(bars){
         columns.forEach((col,k)=>{
-          const h=height(Math.floor(k/4),k%4);
+          const h=height(Math.floor(k/barCount),k%barCount);
           col.setAttribute('y',h);
           col.setAttribute('height',bottom-h);
         });
-        values.forEach((label,i)=>label.setAttribute('y',height(i,3)-7));
+        values.forEach((label,i)=>label.setAttribute('y',height(i,relayBar)-7));
       }else{
         lines.forEach((line,j)=>{
           const pts=groups.map((_,i)=>{
@@ -272,8 +279,10 @@
     const key=root.querySelector('.chart-key');
     let restoreHighlight=()=>{};
     if (bars) {
-      key.innerHTML=barSeries.map(p=>'<span><i style="--ink:'+p.color+'"></i>'+p.name+'</span>').join('')+
-        '<span><i class="baseline-key"></i>AR + DP2</span>';
+      key.innerHTML=multiSeries.map(p=>{
+        const swatch = p.method===ar ? '<i class="baseline-key"></i>' : '<i style="--ink:'+p.color+'"></i>';
+        return '<span>'+swatch+p.name+'</span>';
+      }).join('');
     } else {
       // Some speedups nearly coincide. Highlight one line without removing the others.
       key.innerHTML=concurrency.map((c,i)=>'<button type="button" aria-pressed="false" title="Highlight C = '+c+'"><i style="--ink:'+

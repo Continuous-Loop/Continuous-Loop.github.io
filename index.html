@@ -7,10 +7,10 @@
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css?v=12be0e41d9">
-  <link rel="stylesheet" href="assets/continuous.css?v=7e91d7f58c">
-  <script defer src="assets/measurements.js?v=2db2ea089e"></script>
+  <link rel="stylesheet" href="assets/continuous.css?v=d6c81fe3aa">
+  <script defer src="assets/measurements.js?v=d37479d352"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=e3898d73d5"></script>
+  <script defer src="assets/results.js?v=bffe85419e"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=f99afec60f"></script>
   <script defer src="assets/bottlenecks.js?v=b9a430dacf"></script>
@@ -215,7 +215,7 @@
   <p>In both comparisons, <b>RelayLoop</b> uses asynchronous verification, conditional role switching and adaptive pruning. The ablation below adds these changes one at a time.</p>
 
   <h3 id="single-concurrency">Single-Concurrency Performance</h3>
-  <p>With one request, AR, DFlash2 and 2DSD run on one A100. SSD and RelayLoop use two A100s to work on the same sequence.</p>
+  <p>With one request, AR, LoopSpec, DFlash2 and 2DSD run on one A100. SSD and RelayLoop use two A100s to work on the same sequence.</p>
   <figure id="single-results">
     <div class="tbl-wrap" role="region" aria-label="Single-concurrency results. Scroll horizontally to see all benchmarks." tabindex="0">
       <table id="single-table" aria-labelledby="single-concurrency">
@@ -236,7 +236,7 @@
   </figure>
 
   <h3 id="multi-concurrency">Multi-Concurrency Performance</h3>
-  <p>Every method has <b>two A100s</b> and the same number of concurrent requests. AR, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request.</p>
+  <p>Every method has <b>two A100s</b> and the same number of concurrent requests. AR, LoopSpec, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request.</p>
   <figure class="result-chart" id="multi-results">
     <div class="instrument">
       <div class="chart-head">
