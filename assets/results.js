@@ -108,17 +108,11 @@
   const barSeries = multiSeries.filter(p => p.method !== ar);
   const barCount = barSeries.length;
   const relayBar = barSeries.findIndex(p => p.method === pruning);
-  // Keep the original VarLoop scale. Share a second scale across both Dory panels.
-  function barLimit(models) {
-    const peak = Math.max(...models.flatMap(model=>concurrency.slice(1).flatMap(c=>
-      barSeries.flatMap(p=>model.speedups[c][p.method]))));
-    return Math.ceil(peak*2)/2;
-  }
-  const varloopMax = barLimit([varloop]), doryMax = barLimit(dory);
   const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function multi(c, model=varloop) {
     const t = model.rates[c], s = model.speedups[c];
+    const peak = Math.max(...barSeries.flatMap(p=>s[p.method]));
     const note = model===varloop ? 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
       '</b> the speed of AR + DP2, compared with '+times(s[dflash][average])+' for DFlash2 + DP2. '+
       'RelayLoop delivers '+fmt(t[pruning][average])+' decode tok/s on average, '+
@@ -127,7 +121,7 @@
       '<b>'+times(s[pruning][average])+'</b> the speed of AR + DP2. DFlash2 + DP2 averages '+times(s[dflash][average])+'.';
     return {
       title:model.label+' · Decode speedup at '+c+' concurrent requests', note,
-      barMax:model===varloop ? varloopMax : doryMax,
+      barMax:Math.ceil(peak*2)/2,
       groups: categories.map((name,b)=>{
         const readings = multiSeries.map(p=>({...p,y:s[p.method][b],rate:t[p.method][b]}));
         return {name, readings, points:readings.filter(p=>p.method!==ar)};
@@ -212,7 +206,7 @@
   function plotChart(plot,data,bars,previous) {
     const W=plot.clientWidth, small=W<555, tiny=W<365;
     const left=small?35:49, right=small?6:15;
-    const top=16, bottom=top+(bars ? (small?225:283) : (small?270:330));
+    const top=bars && !small ? 20 : 16, bottom=top+(bars ? (small?225:283) : (small?270:330));
     const H=bottom+(bars?(small?82:37):(small?52:60));
     const groups=data.groups;
     const tick=.5;
@@ -283,7 +277,7 @@
     const lines=[...plot.querySelectorAll('.curve')];
     const dots=[...plot.querySelectorAll('.point')];
     const svg=plot.firstChild;
-    const previousY=bars ? y : scale(...lineRange(previous.groups));
+    const previousY=bars ? scale(0,previous.barMax) : scale(...lineRange(previous.groups));
     const start=performance.now();
     function animate(now) {
       if(!svg.isConnected)return;
