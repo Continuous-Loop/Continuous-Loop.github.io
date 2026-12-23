@@ -58,10 +58,10 @@
   renderTable();
 
   const multiSeries = [
-    {method:tree, name:'2DSD + DP2', color:'var(--series-teal)'},
-    {method:ssd, name:'SSD', color:'var(--series-gold)'},
     {method:ar, name:'AR + DP2'},
+    {method:tree, name:'2DSD + DP2', color:'var(--series-teal)'},
     {method:loopspec, name:'LoopSpec + DP2', color:'var(--series-slate)'},
+    {method:ssd, name:'SSD', color:'var(--series-gold)'},
     {method:dflash, name:'DFlash2 + DP2', color:'var(--series-purple)'},
     {method:pruning, name:'RelayLoop', color:'var(--series-blue)'}
   ];
