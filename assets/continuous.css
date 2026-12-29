@@ -130,22 +130,6 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 #results h3{font-size:clamp(22px,2.4vw,27px);margin:44px 0 12px;letter-spacing:-.02em}
 #results figure{margin:24px 0 32px}
 #results figcaption{margin-top:14px}
-#single-results .tbl-wrap{margin:0;scrollbar-width:thin}
-#single-table{min-width:760px;border-collapse:separate;border-spacing:0;border-block:2px solid var(--label);font:17px/1.25 "Times New Roman",Times,serif;letter-spacing:0;font-variant-numeric:tabular-nums}
-#single-table :is(th,td){
-  text-align:center;vertical-align:middle;white-space:nowrap;
-  padding:6px 8px;color:var(--label);font-size:inherit;border:0
-}
-#single-table th{font-weight:400}
-#single-table thead th{font-size:16px;padding-block:9px 7px}
-#single-table thead th[scope="colgroup"]{font-variant:small-caps;letter-spacing:.03em;font-size:17px;position:relative;padding-block:8px 6px}
-#single-table thead th[scope="colgroup"]::after{content:"";height:1px;background:currentColor;position:absolute;bottom:0;inset-inline:5px}
-#single-table thead tr:last-child th{padding-block:5px 7px}
-#single-table thead th[rowspan],#single-table thead tr:last-child th{border-bottom:1px solid var(--label)}
-#single-table thead th:first-child[rowspan],#single-table th[scope="rowgroup"]{text-align:left;padding-left:10px;position:sticky;left:0;z-index:1;background:var(--bg)}
-#single-table .speed>*{background:color-mix(in srgb,var(--label) 9%,var(--bg))}
-#single-table strong{font-weight:700}
-#single-table tbody+tbody tr:first-child th[scope="rowgroup"]{border-top:1px solid var(--rule)}
 /* Compare models at C = 1 with one pair of columns per benchmark. */
 #model-results .tbl-wrap{
   --method:94px;isolation:isolate;overflow-x:auto;scrollbar-width:thin;
@@ -198,9 +182,8 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-chart h4{margin:0;font:600 20px/1.2 var(--font-display);letter-spacing:-.02em}
 .chart-picker>span{font-size:13px;color:var(--label-2)}
 .result-chart .segmented button{padding-inline:13px;min-height:30px}
-.result-chart :is(button,select,.inspect):focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.result-chart :is(button,.inspect):focus-visible{outline:2px solid var(--link);outline-offset:1px}
 .concurrency-picker button{min-width:40px}
-#ablation-model{max-width:100%;background:var(--fill);color:var(--label);font-size:14px;font-weight:500;line-height:1.4;border:1px solid var(--separator);border-radius:9px;padding:7px 10px}
 #benchmark-picker button{padding-inline:10px}
 .result-chart .chart-key{margin:0 0 15px;gap:8px 18px;font-size:13px;letter-spacing:0}
 .result-chart .chart-key i{background:var(--ink)}
@@ -236,37 +219,8 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-tip .baseline-key{height:0;border-top:1px dashed currentColor;vertical-align:middle}
 .result-tip i{height:8px;width:8px;display:inline-block;border-radius:2px;margin-right:6px}
 @media(max-width:975px){
-  #single-table,#single-table thead th,#single-table thead th[scope="colgroup"]{font-size:15px}
-  #single-table :is(th,td){padding-inline:6px}
   #benchmark-picker button{padding-inline:9px}
   .result-plot .wide .xlabel{font-size:12px}
-}
-@media(max-width:840px){
-  #single-table{--method-col:90px}
-  #single-results .tbl-wrap{isolation:isolate}
-  #single-table thead th[rowspan]{z-index:2}
-  #single-table thead th:first-child[rowspan],#single-table th[scope="rowgroup"]{width:var(--method-col)}
-  #single-table thead th:nth-child(2)[rowspan],#single-table th[scope="row"]{position:sticky;z-index:1;left:var(--method-col);background:var(--bg);box-shadow:1px 0 0 var(--rule);width:68px}
-  #single-table th.decode-unit{white-space:normal}
-  #single-table .speed th[scope="row"]{background:color-mix(in srgb,var(--label) 9%,var(--bg))}
-}
-/* Keep complete data columns in view at both ends of a narrow table. */
-@supports (width:1cqi){
-  @media(max-width:840px){
-    #single-results .tbl-wrap{container-type:inline-size;scroll-snap-type:x proximity;scroll-padding-inline-start:calc(var(--method-col) + 68px);--method-col:90px}
-    #single-results #single-table{
-      --fixed:calc(var(--method-col) + 68px);--visible:1;
-      table-layout:fixed;min-width:0;
-      width:calc(var(--fixed) + 7 * (100cqi - var(--fixed)) / var(--visible))
-    }
-    #single-table thead tr:last-child th{scroll-snap-align:start}
-    @container (min-width:330px){#single-results #single-table{--visible:2}}
-    @container (min-width:425px){#single-results #single-table{--visible:3}}
-    @container (min-width:515px){#single-results #single-table{--visible:4}}
-    @container (min-width:605px){#single-results #single-table{--visible:5}}
-    @container (min-width:695px){#single-results #single-table{--visible:6}}
-    @container (min-width:780px){#single-results #single-table{--visible:7}}
-  }
 }
 @media(max-width:720px){
   #results h3{margin-top:35px}
@@ -276,7 +230,6 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   .result-chart .segmented button{min-height:36px;padding-inline:5px}
   .result-chart .chart-picker{width:100%;flex-wrap:nowrap}
   .concurrency-picker button{flex:1;min-width:30px}
-  #ablation-model{width:100%;min-height:38px}
   #benchmark-picker{display:grid;grid-template-columns:repeat(4,1fr)}
   #benchmark-picker button{padding-inline:2px;min-width:0;font-size:12px}
   #benchmark-picker button:last-child{grid-column:span 2}
@@ -289,7 +242,4 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   #ablation-results .chart-key{font-size:10.5px;gap:6px 7px;justify-content:space-between}
   #ablation-results .chart-key button{gap:4px}
   #ablation-results .chart-key i{width:11px}
-  #single-table{min-width:707px;--method-col:82px}
-  #single-results .tbl-wrap{--method-col:82px}
-  #single-table :is(th,td){padding-inline:4px}
 }

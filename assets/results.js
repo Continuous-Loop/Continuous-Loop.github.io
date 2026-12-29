@@ -35,7 +35,8 @@
     summarize('dory1', 'Dory-1.0-4B · Loop 4 · Early 1', 'dory-early1'),
     summarize('dory2', 'Dory-1.0-4B · Loop 4 · Early 2', 'dory-early2')
   ];
-  const {rates, speedups} = models[0];
+  const {rates} = models[0];
+  const ablationModel = models.find(model=>model.key==='varloop5');
 
   // These are full-concurrency, two-step decode rounds across all hit patterns.
   const roundMs = method => withMean(window.measurements.varloop3[2][method].map(row=>row[3]))[average];
@@ -46,28 +47,7 @@
   const gain = c => ((rates[c][fixed][average]/rates[c][lock][average]-1)*100).toFixed(1)+'%';
   el('async-takeaway').innerHTML = 'At full concurrency, decode throughput rises by <b>'+gain(2)+'</b> with two requests and <b>'+gain(8)+
     '</b> with eight (from '+fmt(rates[8][lock][average])+' to '+fmt(rates[8][fixed][average])+
-    ' tok/s). Both GPUs keep their roles in this <a href="#ablation">comparison</a>.';
-
-  function renderTable() {
-    const table = el('single-table');
-    function cells(source, method, format) {
-      return source[method].map((value,b) => {
-        const best = value === Math.max(...methods.map(i => source[i][b]));
-        return '<td>'+(best ? '<strong>'+format(value)+'</strong>' : format(value))+'</td>';
-      }).join('');
-    }
-    methods.forEach((method,i)=>{
-      const body = table.createTBody();
-      body.innerHTML = '<tr><th scope="rowgroup" rowspan="'+(method===ar?1:2)+'">'+names[i]+'</th>'+
-        '<th scope="row" class="decode-unit">Decode tok/s</th>'+cells(rates[1],method,fmt)+'</tr>'+
-        (method===ar ? '' : '<tr class="speed"><th scope="row">Speedup</th>'+cells(speedups[1],method,times)+'</tr>');
-    });
-    const gains = speedups[1][pruning];
-    el('single-note').innerHTML = 'RelayLoop averages <b>'+fmt(rates[1][pruning][average])+
-      ' decode tok/s</b> and <b>'+times(gains[average])+'</b> the speed of AR. Its speedup ranges from '+
-      times(gains[5])+' on MT-Bench to '+times(gains[1])+' on MATH-500.';
-  }
-  renderTable();
+    ' tok/s). Both GPUs keep their roles in this comparison.';
 
   function renderComparison() {
     const table = el('model-table');
@@ -126,8 +106,8 @@
       })
     };
   }
-  function ablation(b, model) {
-    const {rates, speedups} = model;
+  function ablation(b) {
+    const {rates, speedups} = ablationModel;
     const speed = (c,m) => speedups[c][m][b];
     const where = b===average ? 'Across the six benchmarks' : 'On '+benchmarks[b];
     const note = where+', RelayLoop at <b>C = 16</b> reaches '+times(speed(16,lock))+
@@ -135,7 +115,7 @@
       ' with switching and <b>'+times(speed(16,pruning))+'</b> with pruning. '+
       'At C = 1, speedup is '+times(speed(1,switching))+' before pruning and '+times(speed(1,pruning))+' after.';
     return {
-      title:model.label+' · Decode speedup over AR · '+categories[b], note,
+      title:ablationModel.label+' · Decode speedup over AR · '+categories[b], note,
       groups: stages.map((m,i)=>({
         name:stageLabels[i], points:concurrency.map((c,j)=>({
           name:'C = '+c, color:lineColors[j], y:speed(c,m), rate:rates[c][m][b]
@@ -342,7 +322,7 @@
       });
       restoreHighlight=()=>highlight(selected);
     }
-    let current, hide, width, selection;
+    let current, hide, width;
     const buttons=items.map(([value,label])=>{
       const button=document.createElement('button');
       button.type='button';
@@ -352,7 +332,6 @@
       return button;
     });
     function select(value) {
-      selection=value;
       buttons.forEach((button,i)=>{
         const selected=items[i][0]===value;
         button.classList.toggle('on',selected);
@@ -374,7 +353,6 @@
         restoreHighlight();
       }
     }).observe(plot);
-    return (value=selection)=>select(value);
   }
   const barOptions = {bars:true, items:concurrency.slice(1).map(c=>[c,c]), initial:16};
   for (const model of models) {
@@ -382,16 +360,8 @@
     const picker = el(id+'-results').querySelector('.concurrency-picker').id;
     mount({...barOptions,id,picker,load:c=>multi(c,model)});
   }
-  const modelPicker = el('ablation-model');
-  models.forEach(model=>modelPicker.add(new Option(model.label,model.key)));
-  modelPicker.value='varloop5';
-  const showAblation = mount({
+  mount({
     id:'ablation', picker:'benchmark-picker', items:categories.map((b,i)=>[i,b]),
-    initial:average, load:b=>ablation(b,models[modelPicker.selectedIndex])
-  });
-  modelPicker.addEventListener('change',()=>showAblation());
-  el('async-takeaway').querySelector('a').addEventListener('click',()=>{
-    modelPicker.value='varloop3';
-    showAblation(average);
+    initial:average, load:ablation
   });
 })();

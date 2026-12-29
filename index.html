@@ -7,10 +7,10 @@
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop and Dory-1.0-4B.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css?v=12be0e41d9">
-  <link rel="stylesheet" href="assets/continuous.css?v=43211aebb1">
+  <link rel="stylesheet" href="assets/continuous.css?v=837cd8e1c5">
   <script defer src="assets/measurements.js?v=cbac68b6da"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/results.js?v=4e3cccee4f"></script>
+  <script defer src="assets/results.js?v=9b4af6ac6c"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
   <script defer src="assets/round-timings.js?v=539515e61b"></script>
   <script defer src="assets/bottlenecks.js?v=6ddcd05647"></script>
@@ -215,26 +215,7 @@
   <p>We ran AR, DFlash2, SSD and RelayLoop on our vLLM backend using A100 and A800 GPUs. LoopSpec and 2DSD retain their original measurements and matching AR baselines. <b>RelayLoop</b> combines asynchronous verification, conditional role switching and adaptive pruning.</p>
 
   <h3 id="single-concurrency">Single-Concurrency Performance</h3>
-  <p>We start with <b>VarLoop · Loop 3 · Early 1</b>. With one request, AR, LoopSpec, DFlash2 and 2DSD use one GPU. SSD and RelayLoop use both GPUs to advance the same sequence.</p>
-  <figure id="single-results">
-    <div class="tbl-wrap" role="region" aria-label="Single-concurrency results. Scroll horizontally to see all benchmarks." tabindex="0">
-      <table id="single-table" aria-labelledby="single-concurrency">
-        <thead>
-          <tr>
-            <th scope="col" rowspan="2">Method</th><th scope="col" rowspan="2">Metric</th>
-            <th scope="colgroup" colspan="3">Math</th><th scope="colgroup" colspan="2">Code</th>
-            <th scope="colgroup">Chat</th><th scope="colgroup">Overall</th>
-          </tr>
-          <tr>
-            <th scope="col">GSM8K</th><th scope="col">MATH-500</th><th scope="col">AIME25</th>
-            <th scope="col">HumanEval</th><th scope="col">MBPP</th><th scope="col">MT-Bench</th><th scope="col"><em>Avg.</em></th>
-          </tr>
-        </thead>
-      </table>
-    </div>
-    <figcaption id="single-note"></figcaption>
-  </figure>
-
+  <p>With one request, AR, LoopSpec, DFlash2 and 2DSD use one GPU. SSD and RelayLoop use both GPUs to advance the same sequence.</p>
   <p>We run VarLoop for three or five loops and Dory-1.0-4B for four. <b>Early 1</b> and <b>Early 2</b> indicate whether Pre-Verify runs after Loop 1 or Loop 2.</p>
   <figure id="model-results">
     <div class="tbl-wrap" role="region" aria-label="Single-concurrency comparison across models. Scroll horizontally to see all benchmarks." tabindex="0">
@@ -303,14 +284,11 @@
 
   <h3 id="ablation">Ablation Study</h3>
   <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
-  <p>On VarLoop with five loops, each change improves average decode speedup at C = 2, 4, 8 and 16. At C = 1, switching accounts for most of the gain. Each line uses AR at the same concurrency, with one replica at C = 1 and two at higher concurrency.</p>
+  <p>With five loops and Pre-Verify after Loop 2, each change improves average decode speedup at C = 2, 4, 8 and 16. At C = 1, switching accounts for most of the gain. Each line shows speedup over AR at the same concurrency, with one AR replica at C = 1 and two at higher concurrency.</p>
   <figure class="result-chart" id="ablation-results">
     <div class="instrument">
       <div class="chart-head">
-        <h4>Decode speedup over AR</h4>
-        <select id="ablation-model" aria-label="Model and loop configuration"></select>
-      </div>
-      <div class="chart-head">
+        <h4>VarLoop · Loop 5 · Early 2</h4>
         <div class="segmented" id="benchmark-picker" role="group" aria-label="Benchmark"></div>
       </div>
       <div class="chart-key legend"></div>
