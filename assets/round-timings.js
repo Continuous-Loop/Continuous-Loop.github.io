@@ -212,24 +212,23 @@ window.roundTimings = (() => {
     }
   };
 
-  // The six shared benchmarks run from GSM8K through MT-Bench. Exclude
-  // LiveCodeBench even when its cell has completed for a particular method.
+  // DP2 splits 2C requests across two replicas. Keep the measured round time.
   const mean=(rows,column)=>rows.reduce((s,row)=>s+row[column],0)/rows.length;
-  function scale(c,index,profile){
-    const rows=window.measurements.values[2*Number(c)][index].slice(0,6);
-    const total_tps=mean(rows,1)/2;
+  function scale(c,method,profile){
+    const rows=window.measurements.varloop3[2*Number(c)][method];
+    const decode_tps=mean(rows,0)/2;
     const round_ms=mean(rows,3);
-    const round_tokens=total_tps*round_ms/1000;
+    const round_tokens=decode_tps*round_ms/1000;
     const profiledMs=profile.reduce((t,step)=>t+Object.values(step.ms).reduce((s,v)=>s+v,0),0);
     const profiledTokens=profile.reduce((n,step)=>n+step.tokens,0);
     const slots=profile.map(step=>({
       ms:Object.fromEntries(Object.entries(step.ms).map(([k,v])=>[k,v*round_ms/profiledMs])),
       tokens:step.tokens*round_tokens/profiledTokens
     }));
-    return {total_tps,round_ms,round_tokens,slots};
+    return {decode_tps,round_ms,round_tokens,slots};
   }
   return Object.fromEntries(Object.entries(profiles).map(([c,p])=>[c,{
-    plain:scale(c,1,p.plain),
-    '2dsd':scale(c,2,p['2dsd'])
+    plain:scale(c,'plain',p.plain),
+    '2dsd':scale(c,'2dsd',p['2dsd'])
   }]));
 })();

@@ -149,7 +149,7 @@
     ]){
       const isTree=method===tree;
       ground+=txt(0,y+16,title,'series-name');
-      const speed=fmt(method.total_tps)+' tok/s';
+      const speed=fmt(method.decode_tps)+' decode tok/s';
       const totals=fmt(method.round_ms)+' ms/round   ·   '+fmt(method.round_tokens)+' tokens/round';
       ground+=txt(R,y+16,narrow?speed:totals+'   ·   '+speed,'strong bold-number','end');
       if(narrow)ground+=txt(0,y+35,totals,'axis');
@@ -204,7 +204,7 @@
     const figure=el.closest('figure'),counter=figure.querySelector('.commits');
     const counts=el.querySelectorAll('[data-count]');
     const ratio=k=>(tree[k]/plain[k]).toFixed(2)+'×';
-    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD averages <b>'+ratio('round_tokens')+'</b> as many equivalent tokens per round as DFlash2, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('total_tps')+'</b> the throughput.';
+    figure.querySelector('.comparison').innerHTML='At C = '+c+', 2DSD averages <b>'+ratio('round_tokens')+'</b> as many equivalent tokens per round as DFlash2, but takes <b>'+ratio('round_ms')+'</b> as long. It delivers <b>'+ratio('decode_tps')+'</b> the decode throughput.';
     let last=-1;
     return {...view,unit:'ms',label:t=>t.toFixed(2)+' ms',update(t){
       view.update(t);

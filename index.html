@@ -7,14 +7,13 @@
   <meta name="description" content="How asynchronous verification, conditional role switching and adaptive pruning change two-GPU speculative decoding. Interactive schedules and throughput measurements on VarLoop and Dory-1.0-4B.">
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="assets/site.css?v=12be0e41d9">
-  <link rel="stylesheet" href="assets/continuous.css?v=968ce0754d">
-  <script defer src="assets/measurements.js?v=d37479d352"></script>
+  <link rel="stylesheet" href="assets/continuous.css?v=43211aebb1">
+  <script defer src="assets/measurements.js?v=cbac68b6da"></script>
   <script defer src="assets/figures.js?v=1ebd6a87ca"></script>
-  <script defer src="assets/dory.js?v=511dfc9864"></script>
-  <script defer src="assets/results.js?v=afffcfcd5b"></script>
+  <script defer src="assets/results.js?v=4e3cccee4f"></script>
   <link rel="stylesheet" href="assets/bottlenecks.css?v=b0e4988560">
-  <script defer src="assets/round-timings.js?v=f99afec60f"></script>
-  <script defer src="assets/bottlenecks.js?v=b9a430dacf"></script>
+  <script defer src="assets/round-timings.js?v=539515e61b"></script>
+  <script defer src="assets/bottlenecks.js?v=6ddcd05647"></script>
   <link rel="stylesheet" href="assets/roles.css?v=1482c894ac">
   <link rel="stylesheet" href="assets/architecture.css?v=71b2b207f2">
   <script defer src="assets/architecture.js?v=72e2005d07"></script>
@@ -65,7 +64,7 @@
       <div class="commits"></div>
       <p class="comparison"></p>
     </div>
-    <figcaption><b>One clock, two schedules.</b> We give the first six benchmarks equal weight and exclude LiveCodeBench. At C requests per GPU, we use half the total throughput measured at 2C requests across two GPUs. Multiplying that rate by seconds per round gives the equivalent tokens per round. Stage durations and token counts per step are scaled from single-GPU profiles.</figcaption>
+    <figcaption><b>One clock, two schedules.</b> We average six benchmarks equally. At C requests per GPU, we use half the full-concurrency decode throughput measured at 2C requests across two GPUs. Multiplying that rate by seconds per round gives the equivalent tokens per round. Stage durations and token counts per step are scaled from single-GPU profiles.</figcaption>
   </figure>
   <div class="copy">
     <p id="round-takeaway"></p>
@@ -212,11 +211,11 @@
 </section>
 <section id="results" class="wide">
   <h2>Results</h2>
-  <p>We measure <b>decode tok/s at full concurrency</b>. We count tokens and time only while all request slots are active, excluding prefill, refills and the final partial batch. We divide each method’s decode throughput by AR’s at the same concurrency on each benchmark, then average the six speedups equally.</p>
-  <p>In both comparisons, <b>RelayLoop</b> uses asynchronous verification, conditional role switching and adaptive pruning. The ablation below adds these changes one at a time.</p>
+  <p>We measure <b>decode tok/s at full concurrency</b>, excluding prefill, refills and the final partial batch. For each benchmark, we divide each method’s decode throughput by AR’s on the same engine at the same concurrency. We give all six ratios equal weight.</p>
+  <p>We ran AR, DFlash2, SSD and RelayLoop on our vLLM backend using A100 and A800 GPUs. LoopSpec and 2DSD retain their original measurements and matching AR baselines. <b>RelayLoop</b> combines asynchronous verification, conditional role switching and adaptive pruning.</p>
 
   <h3 id="single-concurrency">Single-Concurrency Performance</h3>
-  <p>With one request, AR, LoopSpec, DFlash2 and 2DSD run on one A100. SSD and RelayLoop use two A100s to work on the same sequence.</p>
+  <p>We start with <b>VarLoop · Loop 3 · Early 1</b>. With one request, AR, LoopSpec, DFlash2 and 2DSD use one GPU. SSD and RelayLoop use both GPUs to advance the same sequence.</p>
   <figure id="single-results">
     <div class="tbl-wrap" role="region" aria-label="Single-concurrency results. Scroll horizontally to see all benchmarks." tabindex="0">
       <table id="single-table" aria-labelledby="single-concurrency">
@@ -236,7 +235,7 @@
     <figcaption id="single-note"></figcaption>
   </figure>
 
-  <p>The table above uses VarLoop with three loops. We also run Dory-1.0-4B for four loops. <b>Early 1</b> and <b>Early 2</b> indicate when the first preliminary check runs, after Loop 1 or Loop 2.</p>
+  <p>We run VarLoop for three or five loops and Dory-1.0-4B for four. <b>Early 1</b> and <b>Early 2</b> indicate whether Pre-Verify runs after Loop 1 or Loop 2.</p>
   <figure id="model-results">
     <div class="tbl-wrap" role="region" aria-label="Single-concurrency comparison across models. Scroll horizontally to see all benchmarks." tabindex="0">
       <table id="model-table" aria-label="Decode throughput and speedup over AR at one concurrent request" aria-describedby="model-note">
@@ -253,12 +252,12 @@
   </figure>
 
   <h3 id="multi-concurrency">Multi-Concurrency Performance</h3>
-  <p>Every method has <b>two A100s</b> and the same number of concurrent requests. AR, LoopSpec, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request.</p>
+  <p>Every method uses <b>two GPUs</b> and the same number of concurrent requests. AR, LoopSpec, DFlash2 and 2DSD split the requests evenly between two independent replicas (DP2). SSD and RelayLoop use both GPUs to advance each request. The dashed line marks AR + DP2 at 1×.</p>
   <figure class="result-chart" id="multi-results">
     <div class="instrument">
       <div class="chart-head">
-        <h4>Decode speedup over AR + DP2</h4>
-        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="concurrency-picker" role="group" aria-label="Concurrency"></div></div>
+        <h4>VarLoop · Loop 3 · Early 1</h4>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="concurrency-picker" role="group" aria-label="VarLoop Loop 3 concurrency"></div></div>
       </div>
       <div class="chart-key legend"></div>
       <div class="result-plot"></div>
@@ -266,7 +265,18 @@
     <figcaption id="multi-note" aria-live="polite"></figcaption>
   </figure>
 
-  <p>The first chart shows VarLoop. The two Dory charts below show speedup over AR + DP2 at the selected concurrency.</p>
+  <figure class="result-chart" id="varloop-early2-results">
+    <div class="instrument">
+      <div class="chart-head">
+        <h4>VarLoop · Loop 5 · Early 2</h4>
+        <div class="chart-picker"><span>Concurrency</span><div class="segmented concurrency-picker" id="varloop-early2-picker" role="group" aria-label="VarLoop Loop 5 concurrency"></div></div>
+      </div>
+      <div class="chart-key legend"></div>
+      <div class="result-plot"></div>
+    </div>
+    <figcaption id="varloop-early2-note" aria-live="polite"></figcaption>
+  </figure>
+
   <figure class="result-chart" id="dory-early1-results">
     <div class="instrument">
       <div class="chart-head">
@@ -292,12 +302,15 @@
   </figure>
 
   <h3 id="ablation">Ablation Study</h3>
-  <p>On VarLoop, we start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
-  <p>Each line uses measured AR decode throughput at the same concurrency. We use one AR replica (DP1) at C = 1 and two replicas (DP2) at C = 2, 4, 8 and 16.</p>
+  <p>We start with RelayLoop in lockstep. First we let ready requests advance independently, with each GPU keeping its role. Then we let the GPUs switch roles. Finally, we prune the suffixes that Pre-Verify predicts we can skip.</p>
+  <p>On VarLoop with five loops, each change improves average decode speedup at C = 2, 4, 8 and 16. At C = 1, switching accounts for most of the gain. Each line uses AR at the same concurrency, with one replica at C = 1 and two at higher concurrency.</p>
   <figure class="result-chart" id="ablation-results">
     <div class="instrument">
       <div class="chart-head">
         <h4>Decode speedup over AR</h4>
+        <select id="ablation-model" aria-label="Model and loop configuration"></select>
+      </div>
+      <div class="chart-head">
         <div class="segmented" id="benchmark-picker" role="group" aria-label="Benchmark"></div>
       </div>
       <div class="chart-key legend"></div>

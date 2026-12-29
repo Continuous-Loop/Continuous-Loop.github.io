@@ -198,8 +198,9 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
 .result-chart h4{margin:0;font:600 20px/1.2 var(--font-display);letter-spacing:-.02em}
 .chart-picker>span{font-size:13px;color:var(--label-2)}
 .result-chart .segmented button{padding-inline:13px;min-height:30px}
-.result-chart :is(button,.inspect):focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.result-chart :is(button,select,.inspect):focus-visible{outline:2px solid var(--link);outline-offset:1px}
 .concurrency-picker button{min-width:40px}
+#ablation-model{max-width:100%;background:var(--fill);color:var(--label);font-size:14px;font-weight:500;line-height:1.4;border:1px solid var(--separator);border-radius:9px;padding:7px 10px}
 #benchmark-picker button{padding-inline:10px}
 .result-chart .chart-key{margin:0 0 15px;gap:8px 18px;font-size:13px;letter-spacing:0}
 .result-chart .chart-key i{background:var(--ink)}
@@ -275,6 +276,7 @@ input[type=range]{flex:1;min-width:55px;height:22px;accent-color:var(--brand);ma
   .result-chart .segmented button{min-height:36px;padding-inline:5px}
   .result-chart .chart-picker{width:100%;flex-wrap:nowrap}
   .concurrency-picker button{flex:1;min-width:30px}
+  #ablation-model{width:100%;min-height:38px}
   #benchmark-picker{display:grid;grid-template-columns:repeat(4,1fr)}
   #benchmark-picker button{padding-inline:2px;min-width:0;font-size:12px}
   #benchmark-picker button:last-child{grid-column:span 2}

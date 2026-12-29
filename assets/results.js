@@ -1,11 +1,11 @@
 (() => {
   'use strict';
-  const {values} = window.measurements;
   const benchmarks = ['GSM8K', 'MATH-500', 'AIME25', 'HumanEval', 'MBPP', 'MT-Bench'];
   const average = benchmarks.length;
   const categories = [...benchmarks, 'Average'];
   const concurrency = [1, 2, 4, 8, 16];
-  const ar=0, dflash=1, tree=2, ssd=3, lock=4, fixed=5, switching=6, pruning=7, loopspec=8;
+  const ar='ar', dflash='plain', tree='2dsd', ssd='ssd', loopspec='loopspec';
+  const lock='lock', fixed='async', switching='swap', pruning='prune';
   const methods = [ar, loopspec, dflash, tree, ssd, pruning];
   const names = ['AR', 'LoopSpec', 'DFlash2', '2DSD', 'SSD', 'RelayLoop'];
   const stages = [lock, fixed, switching, pruning];
@@ -16,30 +16,31 @@
   const times = n => fmt(n)+'×';
   const withMean = a => [...a, a.reduce((x,y)=>x+y,0)/a.length];
 
-  // The first measurement is full-concurrency decode tok/s. Compute each
-  // benchmark's speedup before averaging, independently of mean throughput.
-  const decodeRate = ([fullDecode]) => fullDecode;
-  function summarize(label, indices, read) {
+  // Each speedup uses the AR run from the same engine and benchmark.
+  // Average the per-benchmark ratios separately from the decode rates.
+  function summarize(key, label, chart) {
     const rates = {}, speedups = {};
     for (const c of concurrency) {
       const t = rates[c] = {}, s = speedups[c] = {};
-      indices.forEach((method,i)=>{ t[method] = withMean(read(c,method,i)); });
-      indices.forEach(method=>{
-        s[method] = withMean(benchmarks.map((_,b)=>t[method][b]/t[ar][b]));
-      });
+      for (const [method,rows] of Object.entries(window.measurements[key][c])) {
+        t[method] = withMean(rows.map(([rate])=>rate));
+        s[method] = withMean(rows.map(([,ratio])=>ratio));
+      }
     }
-    return {label, rates, speedups};
+    return {key, label, chart, rates, speedups};
   }
-  const varloop = summarize('VarLoop · Loop 3 · Early 1', values[1].map((_,i)=>i),
-    (c,m)=>values[c][m].slice(0,average).map(decodeRate));
-  const {rates, speedups} = varloop;
-  const dory = [1,2].map(depth=>summarize('Dory-1.0-4B · Loop 4 · Early '+depth, methods,
-    (c,m,i)=>window.doryDecode['early'+depth][c][names[i]]));
+  const models = [
+    summarize('varloop3', 'VarLoop · Loop 3 · Early 1', 'multi'),
+    summarize('varloop5', 'VarLoop · Loop 5 · Early 2', 'varloop-early2'),
+    summarize('dory1', 'Dory-1.0-4B · Loop 4 · Early 1', 'dory-early1'),
+    summarize('dory2', 'Dory-1.0-4B · Loop 4 · Early 2', 'dory-early2')
+  ];
+  const {rates, speedups} = models[0];
 
   // These are full-concurrency, two-step decode rounds across all hit patterns.
-  const roundMs = method => withMean(benchmarks.map((_,b)=>values[2][method][b][3]))[average];
+  const roundMs = method => withMean(window.measurements.varloop3[2][method].map(row=>row[3]))[average];
   const lockMs = roundMs(lock), asyncMs = roundMs(fixed);
-  el('async-round').innerHTML = 'Across our six benchmarks with two concurrent requests, a full decode round (two steps) takes <b>'+
+  el('async-round').innerHTML = 'On VarLoop with three loops and two concurrent requests, a full decode round (two steps) takes <b>'+
     fmt(lockMs)+' ms in lockstep</b> and <b>'+fmt(asyncMs)+' ms in async</b> on average. That’s '+
     ((1-asyncMs/lockMs)*100).toFixed(1)+'% less time per round. The smaller verification batches also commit fewer tokens per round.';
   const gain = c => ((rates[c][fixed][average]/rates[c][lock][average]-1)*100).toFixed(1)+'%';
@@ -75,7 +76,7 @@
     header.insertRow().innerHTML = benchmarks.map(pair).join('')+pair('Avg.');
     header.insertRow().innerHTML = '<th scope="col">tok/s</th><th scope="col">Speedup</th>'.repeat(categories.length);
     const shown = methods.filter(m=>m!==ar);
-    for (const model of [varloop, ...dory]) {
+    for (const model of models) {
       const body = table.createTBody();
       body.insertRow().innerHTML = '<th colspan="15" scope="rowgroup"><span>'+model.label+'</span></th>';
       const throughput = model.rates[1], relative = model.speedups[1];
@@ -110,15 +111,12 @@
   const relayBar = barSeries.findIndex(p => p.method === pruning);
   const lineColors = ['var(--series-slate)','var(--series-purple)','var(--series-teal)','var(--series-gold)','var(--series-blue)'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  function multi(c, model=varloop) {
+  function multi(c, model) {
     const t = model.rates[c], s = model.speedups[c];
     const peak = Math.max(...barSeries.flatMap(p=>s[p.method]));
-    const note = model===varloop ? 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+times(s[pruning][average])+
-      '</b> the speed of AR + DP2, compared with '+times(s[dflash][average])+' for DFlash2 + DP2. '+
-      'RelayLoop delivers '+fmt(t[pruning][average])+' decode tok/s on average, '+
-      ((t[pruning][average]/t[dflash][average]-1)*100).toFixed(1)+'% more than DFlash2 + DP2 ('+fmt(t[dflash][average])+' tok/s).' :
-      'At <b>C = '+c+'</b>, RelayLoop averages <b>'+fmt(t[pruning][average])+' decode tok/s</b> across the six benchmarks, '+
-      '<b>'+times(s[pruning][average])+'</b> the speed of AR + DP2. DFlash2 + DP2 averages '+times(s[dflash][average])+'.';
+    const note = 'At <b>C = '+c+'</b>, RelayLoop averages <b>'+fmt(t[pruning][average])+' decode tok/s</b> across the six benchmarks, '+
+      '<b>'+times(s[pruning][average])+'</b> the speed of AR + DP2. DFlash2 + DP2 averages '+
+      fmt(t[dflash][average])+' decode tok/s ('+times(s[dflash][average])+').';
     return {
       title:model.label+' · Decode speedup at '+c+' concurrent requests', note,
       barMax:Math.ceil(peak*2)/2,
@@ -128,15 +126,16 @@
       })
     };
   }
-  function ablation(b) {
-    // Match the measured AR baseline used by the single table and multi bars.
+  function ablation(b, model) {
+    const {rates, speedups} = model;
     const speed = (c,m) => speedups[c][m][b];
     const where = b===average ? 'Across the six benchmarks' : 'On '+benchmarks[b];
-    const note = where+', speedup at <b>C = 16</b> rises from '+times(speed(16,lock))+
-      ' in lockstep to <b>'+times(speed(16,pruning))+'</b> with all three changes. '+
-      'At C = 1, it goes from '+times(speed(1,lock))+' to '+times(speed(1,pruning))+'.';
+    const note = where+', RelayLoop at <b>C = 16</b> reaches '+times(speed(16,lock))+
+      ' in lockstep, '+times(speed(16,fixed))+' with async, '+times(speed(16,switching))+
+      ' with switching and <b>'+times(speed(16,pruning))+'</b> with pruning. '+
+      'At C = 1, speedup is '+times(speed(1,switching))+' before pruning and '+times(speed(1,pruning))+' after.';
     return {
-      title:'RelayLoop decode speedup over AR · '+categories[b], note,
+      title:model.label+' · Decode speedup over AR · '+categories[b], note,
       groups: stages.map((m,i)=>({
         name:stageLabels[i], points:concurrency.map((c,j)=>({
           name:'C = '+c, color:lineColors[j], y:speed(c,m), rate:rates[c][m][b]
@@ -343,7 +342,7 @@
       });
       restoreHighlight=()=>highlight(selected);
     }
-    let current, hide, width;
+    let current, hide, width, selection;
     const buttons=items.map(([value,label])=>{
       const button=document.createElement('button');
       button.type='button';
@@ -353,6 +352,7 @@
       return button;
     });
     function select(value) {
+      selection=value;
       buttons.forEach((button,i)=>{
         const selected=items[i][0]===value;
         button.classList.toggle('on',selected);
@@ -374,12 +374,24 @@
         restoreHighlight();
       }
     }).observe(plot);
+    return (value=selection)=>select(value);
   }
   const barOptions = {bars:true, items:concurrency.slice(1).map(c=>[c,c]), initial:16};
-  mount({...barOptions,id:'multi',picker:'concurrency-picker',load:multi});
-  dory.forEach((model,i)=>{
-    const id = 'dory-early'+(i+1);
-    mount({...barOptions,id,picker:id+'-picker',load:c=>multi(c,model)});
+  for (const model of models) {
+    const id = model.chart;
+    const picker = el(id+'-results').querySelector('.concurrency-picker').id;
+    mount({...barOptions,id,picker,load:c=>multi(c,model)});
+  }
+  const modelPicker = el('ablation-model');
+  models.forEach(model=>modelPicker.add(new Option(model.label,model.key)));
+  modelPicker.value='varloop5';
+  const showAblation = mount({
+    id:'ablation', picker:'benchmark-picker', items:categories.map((b,i)=>[i,b]),
+    initial:average, load:b=>ablation(b,models[modelPicker.selectedIndex])
   });
-  mount({id:'ablation',picker:'benchmark-picker',items:categories.map((b,i)=>[i,b]),initial:average,load:ablation});
+  modelPicker.addEventListener('change',()=>showAblation());
+  el('async-takeaway').querySelector('a').addEventListener('click',()=>{
+    modelPicker.value='varloop3';
+    showAblation(average);
+  });
 })();
